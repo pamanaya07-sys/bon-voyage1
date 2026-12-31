@@ -613,21 +613,7 @@ export default function BonVoyageApp() {
     })}
   </div>
 )}
-              <div className="grid gap-4 md:grid-cols-2">
-                {aiOutfits.map((o, idx) => (
-                  <div key={idx} className="bg-white p-5 rounded-2xl border border-[#C87D55]/40 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-[#5F7367]">{o.title}</h3>
-                      <span className="text-xs bg-[#F7F4EF] px-2.5 py-1 rounded-full text-[#C87D55]">{o.occasion}</span>
-                    </div>
-                    <ul className="text-sm space-y-1 list-disc list-inside">
-                      {(o.items || []).map((it, i) => <li key={i}>{it}</li>)}
-                    </ul>
-                    <p className="text-xs text-[#5F6662] pt-1">{o.tip}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+              
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {data.wardrobe.map((item) => (
