@@ -1,0 +1,10 @@
+{
+  "name": "Bon Voyage",
+  "short_name": "Bon Voyage",
+  "description": "Life happens. Your trip adapts.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F4EF",
+  "theme_color": "#5F7367",
+  "orientation": "portrait"
+}
