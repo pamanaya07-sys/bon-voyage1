@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Compass, Calendar, Shirt, Wallet, Car, ShieldAlert,
+  Compass, Calendar, Shirt, Wallet, Car,
   FileText, Bell, Plus, Trash2, CheckCircle2, Circle,
-  MapPin, CloudRain, Clock, Users, Sparkles, Upload,
-  Fuel, Coffee, ArrowRight, RefreshCw, ListChecks
+  MapPin, Users, Sparkles, Upload,
+  Fuel, Coffee, ArrowRight, ListChecks
 } from 'lucide-react';
 
 const STORAGE_KEY = 'bon_voyage_data_v1';
@@ -368,14 +368,6 @@ export default function BonVoyageApp() {
     showToast('Prenda añadida.');
   };
 
-  
-      setData((prev) => ({
-        ...prev,
-        itinerary: prev.itinerary.map((a) => (a.cost > 1000 ? { ...a, title: `[Económico] ${a.title}`, cost: Math.round(a.cost * 0.5) } : a)),
-        reminders: [{ id: `rem-${Date.now()}`, text: 'Revisar gastos ajustados', category: 'Presupuesto', done: false }, ...prev.reminders]
-      }));
-      
-
   const syncRoadTripToBudget = () => {
     const payer = activeTrip?.companions?.[0] || 'Yo';
     setData((prev) => ({
@@ -537,65 +529,64 @@ export default function BonVoyageApp() {
               </div>
             </div>
 
-           {aiOutfits.length > 0 && (
-  <div className="grid gap-4 md:grid-cols-2">
-    {aiOutfits.map((o, idx) => {
-      const matchedItems = (o.items || []).map((itemName) => {
-        const found = data.wardrobe.find(
-          (w) =>
-            w.name.toLowerCase().includes(itemName.toLowerCase()) ||
-            itemName.toLowerCase().includes(w.name.toLowerCase())
-        );
-        return {
-          label: itemName,
-          image: found?.image || null,
-          category: found?.category || ''
-        };
-      });
+            {aiOutfits.length > 0 && (
+              <div className="grid gap-4 md:grid-cols-2">
+                {aiOutfits.map((o, idx) => {
+                  const matchedItems = (o.items || []).map((itemName) => {
+                    const found = data.wardrobe.find(
+                      (w) =>
+                        w.name.toLowerCase().includes(itemName.toLowerCase()) ||
+                        itemName.toLowerCase().includes(w.name.toLowerCase())
+                    );
+                    return {
+                      label: itemName,
+                      image: found?.image || null,
+                      category: found?.category || ''
+                    };
+                  });
 
-      return (
-        <div
-          key={idx}
-          className="bg-[#F2ECE3] p-5 rounded-2xl border border-[#E5DED3] space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-semibold text-[#5F7367]">{o.title}</h3>
-            <span className="text-xs bg-white px-2.5 py-1 rounded-full text-[#C87D55] font-medium">
-              {o.occasion}
-            </span>
-          </div>
+                  return (
+                    <div
+                      key={idx}
+                      className="bg-[#F2ECE3] p-5 rounded-2xl border border-[#E5DED3] space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-semibold text-[#5F7367]">{o.title}</h3>
+                        <span className="text-xs bg-white px-2.5 py-1 rounded-full text-[#C87D55] font-medium">
+                          {o.occasion}
+                        </span>
+                      </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {matchedItems.map((m, i) => (
-              <div
-                key={i}
-                className="bg-white rounded-xl p-2 border border-[#E5DED3] flex flex-col items-center text-center gap-1.5"
-              >
-                {m.image ? (
-                  <img
-                    src={m.image}
-                    alt={m.label}
-                    className="w-full h-24 object-cover rounded-lg"
-                  />
-                ) : (
-                  <div className="w-full h-24 rounded-lg bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]">
-                    <Shirt className="w-6 h-6" />
-                  </div>
-                )}
-                <span className="text-[11px] font-medium leading-tight text-[#2C332F]">
-                  {m.label}
-                </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {matchedItems.map((m, i) => (
+                          <div
+                            key={i}
+                            className="bg-white rounded-xl p-2 border border-[#E5DED3] flex flex-col items-center text-center gap-1.5"
+                          >
+                            {m.image ? (
+                              <img
+                                src={m.image}
+                                alt={m.label}
+                                className="w-full h-24 object-cover rounded-lg"
+                              />
+                            ) : (
+                              <div className="w-full h-24 rounded-lg bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]">
+                                <Shirt className="w-6 h-6" />
+                              </div>
+                            )}
+                            <span className="text-[11px] font-medium leading-tight text-[#2C332F]">
+                              {m.label}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <p className="text-xs text-[#5F6662] italic pt-1">{o.tip}</p>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
-
-          <p className="text-xs text-[#5F6662] italic pt-1">{o.tip}</p>
-        </div>
-      );
-    })}
-  </div>
-)}
-              
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {data.wardrobe.map((item) => (
@@ -803,69 +794,4 @@ export default function BonVoyageApp() {
           <div className="space-y-6">
             <div><h2 className="text-2xl font-semibold text-[#5F7367]">Road Trip</h2></div>
             <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] grid gap-4 md:grid-cols-2">
-              {Object.entries({ distanceKm: 'Distancia (km)', efficiencyKmL: 'Rendimiento (km/L)', gasPricePerL: 'Gasolina ($/L)', tankCapacityL: 'Tanque (L)', tolls: 'Casetas ($)' }).map(([key, label]) => (
-                <label key={key} className="text-sm space-y-1">
-                  <span className="text-[#5F6662]">{label}</span>
-                  <input type="number" className="w-full border border-[#E5DED3] rounded-xl px-3 py-2 bg-[#F7F4EF]/50" value={data.roadTrip[key]} onChange={(e) => setData((prev) => ({ ...prev, roadTrip: { ...prev.roadTrip, [key]: Number(e.target.value) } }))} />
-                </label>
-              ))}
-            </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662] flex items-center gap-1"><Fuel className="w-3.5 h-3.5" /> Gasolina</p><p className="text-xl font-semibold mt-1">${Math.round(gasCost).toLocaleString()}</p></div>
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662] flex items-center gap-1"><Coffee className="w-3.5 h-3.5" /> Paradas</p><p className="text-xl font-semibold mt-1">{stopsNeeded} recarga(s)</p></div>
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662]">Total</p><p className="text-xl font-semibold text-[#C87D55] mt-1">${Math.round(totalRoadTripCost).toLocaleString()}</p></div>
-            </div>
-            <button type="button" onClick={syncRoadTripToBudget} className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium inline-flex items-center gap-2">Enviar a Smart Budget <ArrowRight className="w-4 h-4" /></button>
-          </div>
-        )}
-
-
-        {activeTab === 'docs' && (
-          <div className="space-y-4">
-            <h2 className="text-2xl font-semibold text-[#5F7367]">My Docs</h2>
-            {data.docs.map((doc) => (
-              <div key={doc.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between">
-                <div><p className="font-medium text-sm">{doc.name}</p><p className="text-xs text-[#5F6662]">{doc.category} • {doc.notes}</p></div>
-                <button type="button" onClick={() => setData((prev) => ({ ...prev, docs: prev.docs.filter((d) => d.id !== doc.id) }))}><Trash2 className="w-4 h-4" /></button>
-              </div>
-            ))}
-            <form onSubmit={(e) => { e.preventDefault(); if (!newDoc.name) return; setData((prev) => ({ ...prev, docs: [{ id: `doc-${Date.now()}`, ...newDoc, date: '2026-12-31' }, ...prev.docs] })); setNewDoc({ name: '', category: 'Reservación', notes: '' }); }} className="bg-white p-5 rounded-2xl border border-[#E5DED3] grid gap-3 md:grid-cols-3">
-              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" placeholder="Nombre" value={newDoc.name} onChange={(e) => setNewDoc({ ...newDoc, name: e.target.value })} />
-              <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" value={newDoc.category} onChange={(e) => setNewDoc({ ...newDoc, category: e.target.value })}><option>Reservación</option><option>Boleto</option><option>Seguro</option></select>
-              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" placeholder="Notas" value={newDoc.notes} onChange={(e) => setNewDoc({ ...newDoc, notes: e.target.value })} />
-              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm md:col-span-3">Guardar</button>
-            </form>
-          </div>
-        )}
-
-        {activeTab === 'reminders' && (
-          <div className="space-y-4">
-            <h2 className="text-2xl font-semibold text-[#5F7367]">Reminders</h2>
-            {data.reminders.map((rem) => (
-              <div key={rem.id} onClick={() => setData((prev) => ({ ...prev, reminders: prev.reminders.map((r) => (r.id === rem.id ? { ...r, done: !r.done } : r)) }))} className="cursor-pointer bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  {rem.done ? <CheckCircle2 className="w-5 h-5 text-[#C87D55]" /> : <Circle className="w-5 h-5 text-[#5F7367]" />}
-                  <span className={`text-sm ${rem.done ? 'line-through text-[#5F6662]' : ''}`}>{rem.text}</span>
-                </div>
-                <button type="button" onClick={(e) => { e.stopPropagation(); setData((prev) => ({ ...prev, reminders: prev.reminders.filter((r) => r.id !== rem.id) })); }}><Trash2 className="w-4 h-4" /></button>
-              </div>
-            ))}
-            <form onSubmit={(e) => { e.preventDefault(); if (!newRem.text) return; setData((prev) => ({ ...prev, reminders: [{ id: `rem-${Date.now()}`, ...newRem, done: false }, ...prev.reminders] })); setNewRem({ text: '', category: 'Pendiente' }); }} className="bg-white p-5 rounded-2xl border border-[#E5DED3] flex gap-3">
-              <input className="flex-1 border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" placeholder="Nuevo recordatorio" value={newRem.text} onChange={(e) => setNewRem({ ...newRem, text: e.target.value })} />
-              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm">Agregar</button>
-            </form>
-          </div>
-        )}
-      </main>
-
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5DED3] flex overflow-x-auto px-2 py-2 gap-1 z-20">
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-          <button key={id} onClick={() => setActiveTab(id)} className={`shrink-0 flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-medium ${activeTab === id ? 'bg-[#5F7367] text-white' : 'text-[#5F6662]'}`}>
-            <Icon className="w-4 h-4 mb-0.5" />
-            {label}
-          </button>
-        ))}
-      </nav>
-    </div>
-  );
-}
+              {Object.entries({ distanceKm: 'Distancia (km)', efficiencyKmL: 'Rendimiento (km/L)', gasPricePerL: 'Gasolina
