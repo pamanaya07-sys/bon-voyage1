@@ -3,7 +3,7 @@ import {
   Compass, Calendar, Shirt, Wallet, Car, ShieldAlert,
   FileText, Bell, Plus, Trash2, CheckCircle2, Circle,
   MapPin, CloudRain, Clock, Users, Sparkles, Upload,
-  Fuel, Coffee, ArrowRight, RefreshCw
+  Fuel, Coffee, ArrowRight, RefreshCw, ListChecks
 } from 'lucide-react';
 
 const STORAGE_KEY = 'bon_voyage_data_v1';
@@ -22,7 +22,8 @@ const emptyTripData = {
     tolls: 0
   },
   docs: [],
-  reminders: []
+  reminders: [],
+  aiChecklist: []
 };
 
 const initialTripData = {
@@ -100,6 +101,10 @@ const initialTripData = {
     { id: 'rem-1', text: 'Confirmar hora de check-in en cabaña', category: 'Reservación', done: false },
     { id: 'rem-2', text: 'Revisar presión de llantas y nivel de gasolina', category: 'Gasolina', done: false },
     { id: 'rem-3', text: 'Empacar rompevientos verde olivo', category: 'Equipaje', done: false }
+  ],
+  aiChecklist: [
+    { id: 'chk-1', text: 'Bloqueador solar FPS 50+', category: 'Playa', checked: false },
+    { id: 'chk-2', text: 'Sandalias antiderrapantes', category: 'Playa', checked: true }
   ]
 };
 
@@ -107,6 +112,7 @@ const NAV_ITEMS = [
   { id: 'trips', label: 'My Trips', icon: Compass },
   { id: 'itinerary', label: 'Itinerary', icon: Calendar },
   { id: 'outfit', label: 'Outfit Planner', icon: Shirt },
+  { id: 'aichecklist', label: 'AI Checklist', icon: ListChecks },
   { id: 'budget', label: 'Smart Budget', icon: Wallet },
   { id: 'roadtrip', label: 'Road Trip', icon: Car },
   { id: 'planb', label: 'Plan B', icon: ShieldAlert },
@@ -118,7 +124,9 @@ export default function BonVoyageApp() {
   const [data, setData] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : initialTripData;
+      if (!saved) return initialTripData;
+      const parsed = JSON.parse(saved);
+      return { ...initialTripData, ...parsed, aiChecklist: parsed.aiChecklist || [] };
     } catch {
       return initialTripData;
     }
@@ -127,6 +135,20 @@ export default function BonVoyageApp() {
   const [activeTab, setActiveTab] = useState('trips');
   const [toast, setToast] = useState('');
 
+  // IA Outfit Planner
+  const [outfitOccasion, setOutfitOccasion] = useState('Paseo / Clima actual');
+  const [aiOutfits, setAiOutfits] = useState([]);
+  const [loadingOutfitAi, setLoadingOutfitAi] = useState(false);
+
+  // IA Checklist
+  const [checklistPrompt, setChecklistPrompt] = useState('Playa');
+  const [checklistDays, setChecklistDays] = useState(3);
+  const [checklistNotes, setChecklistNotes] = useState('');
+  const [suggestedItems, setSuggestedItems] = useState([]);
+  const [loadingChecklistAi, setLoadingChecklistAi] = useState(false);
+  const [manualCheckItem, setManualCheckItem] = useState('');
+
+  // Formularios
   const [newTrip, setNewTrip] = useState({ name: '', destination: '', startDate: '', endDate: '', budgetLimit: 10000, companions: 'Ana, Sofía' });
   const [newAct, setNewAct] = useState({ day: 'Día 1', time: '12:00', title: '', location: '', type: 'Turismo', cost: '', outdoor: true });
   const [newExp, setNewExp] = useState({ title: '', amount: '', category: 'Comida', paidBy: 'Ana' });
@@ -167,13 +189,101 @@ export default function BonVoyageApp() {
   const stopsNeeded = Math.max(0, Math.floor(data.roadTrip.distanceKm / Math.max(1, fullRangeKm)));
   const totalRoadTripCost = gasCost + Number(data.roadTrip.tolls || 0);
 
-  const handleClearAllData = () => {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignorar
+  const callAiEndpoint = async (mode, payload) => {
+    const res = await fetch('/api/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode, payload })
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error || 'Error con IA');
+    return json;
+  };
+
+  const handleGenerateAiOutfits = async () => {
+    if (data.wardrobe.length === 0) {
+      showToast('Agrega al menos 1 prenda primero.');
+      return;
     }
+    setLoadingOutfitAi(true);
+    try {
+      const result = await callAiEndpoint('outfit', {
+        trip: activeTrip,
+        wardrobe: data.wardrobe,
+        itinerary: data.itinerary,
+        occasion: outfitOccasion
+      });
+      setAiOutfits(Array.isArray(result.outfits) ? result.outfits : []);
+      showToast('Outfits generados con IA.');
+    } catch (err) {
+      showToast(err.message || 'No se pudo generar el outfit.');
+    } finally {
+      setLoadingOutfitAi(false);
+    }
+  };
+
+  const handleGenerateAiChecklist = async (e) => {
+    e?.preventDefault();
+    if (!checklistPrompt.trim()) return;
+    setLoadingChecklistAi(true);
+    try {
+      const result = await callAiEndpoint('checklist', {
+        destinationType: checklistPrompt.trim(),
+        days: Number(checklistDays) || 3,
+        notes: checklistNotes.trim()
+      });
+      const list = Array.isArray(result.items) ? result.items : [];
+      setSuggestedItems(list.map((it, idx) => ({
+        id: `sug-${Date.now()}-${idx}`,
+        text: it.text,
+        category: it.category || checklistPrompt.trim(),
+        added: false
+      })));
+      showToast('Sugerencias listas. Toca "+ Agregar" para pasarlas a tu lista.');
+    } catch (err) {
+      showToast(err.message || 'No se pudo generar el checklist.');
+    } finally {
+      setLoadingChecklistAi(false);
+    }
+  };
+
+  const addSuggestedToChecklist = (sug) => {
+    const exists = data.aiChecklist.some((c) => c.text.toLowerCase() === sug.text.toLowerCase());
+    if (!exists) {
+      setData((prev) => ({
+        ...prev,
+        aiChecklist: [
+          { id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text: sug.text, category: sug.category, checked: false },
+          ...prev.aiChecklist
+        ]
+      }));
+    }
+    setSuggestedItems((prev) => prev.map((s) => (s.id === sug.id ? { ...s, added: true } : s)));
+    showToast('Agregado a tu checklist.');
+  };
+
+  const addAllSuggestedToChecklist = () => {
+    const pending = suggestedItems.filter((s) => !s.added);
+    if (!pending.length) return;
+    const existingSet = new Set(data.aiChecklist.map((c) => c.text.toLowerCase()));
+    const fresh = pending
+      .filter((s) => !existingSet.has(s.text.toLowerCase()))
+      .map((s, idx) => ({
+        id: `chk-${Date.now()}-${idx}`,
+        text: s.text,
+        category: s.category,
+        checked: false
+      }));
+    setData((prev) => ({ ...prev, aiChecklist: [...fresh, ...prev.aiChecklist] }));
+    setSuggestedItems((prev) => prev.map((s) => ({ ...s, added: true })));
+    showToast(`${fresh.length} elementos agregados al checklist.`);
+  };
+
+  const handleClearAllData = () => {
+    try { localStorage.removeItem(STORAGE_KEY); } catch {}
     setData(emptyTripData);
+    setAiOutfits([]);
+    setSuggestedItems([]);
     showToast('Ejemplos borrados. Ya puedes empezar desde cero.');
   };
 
@@ -196,26 +306,18 @@ export default function BonVoyageApp() {
       ...prev,
       trips: [trip, ...prev.trips],
       activeTripId: trip.id,
-      reminders: [
-        { id: `rem-${Date.now()}`, text: `Preparar equipaje para ${trip.destination}`, category: 'Equipaje', done: false },
-        ...prev.reminders
-      ]
+      reminders: [{ id: `rem-${Date.now()}`, text: `Preparar equipaje para ${trip.destination}`, category: 'Equipaje', done: false }, ...prev.reminders]
     }));
     setNewTrip({ name: '', destination: '', startDate: '', endDate: '', budgetLimit: 10000, companions: 'Ana, Sofía' });
-    showToast('Viaje creado y recordatorio de equipaje generado.');
+    showToast('Viaje creado.');
   };
 
   const handleDeleteTrip = (e, tripId) => {
     e.stopPropagation();
     setData((prev) => {
       const remaining = prev.trips.filter((t) => t.id !== tripId);
-      return {
-        ...prev,
-        trips: remaining,
-        activeTripId: prev.activeTripId === tripId ? (remaining[0]?.id || null) : prev.activeTripId
-      };
+      return { ...prev, trips: remaining, activeTripId: prev.activeTripId === tripId ? (remaining[0]?.id || null) : prev.activeTripId };
     });
-    showToast('Viaje eliminado.');
   };
 
   const handleAddActivity = (e) => {
@@ -223,25 +325,15 @@ export default function BonVoyageApp() {
     if (!newAct.title) return;
     const costNum = Number(newAct.cost) || 0;
     const payer = activeTrip?.companions?.[0] || 'Yo';
-    const act = {
-      id: `act-${Date.now()}`,
-      ...newAct,
-      cost: costNum,
-      outfitTag: newAct.outdoor ? 'Capas ligeras + protección solar' : 'Casual cómodo interior'
-    };
+    const act = { id: `act-${Date.now()}`, ...newAct, cost: costNum, outfitTag: newAct.outdoor ? 'Capas ligeras' : 'Interior cómodo' };
     setData((prev) => ({
       ...prev,
       itinerary: [...prev.itinerary, act],
-      expenses: costNum > 0
-        ? [{ id: `exp-${Date.now()}`, title: act.title, amount: costNum, category: act.type, paidBy: payer }, ...prev.expenses]
-        : prev.expenses,
-      reminders: [
-        { id: `rem-${Date.now()}`, text: `Actividad: ${act.title} (${act.day} ${act.time})`, category: 'Actividad', done: false },
-        ...prev.reminders
-      ]
+      expenses: costNum > 0 ? [{ id: `exp-${Date.now()}`, title: act.title, amount: costNum, category: act.type, paidBy: payer }, ...prev.expenses] : prev.expenses,
+      reminders: [{ id: `rem-${Date.now()}`, text: `Actividad: ${act.title} (${act.day} ${act.time})`, category: 'Actividad', done: false }, ...prev.reminders]
     }));
     setNewAct({ day: 'Día 1', time: '12:00', title: '', location: '', type: 'Turismo', cost: '', outdoor: true });
-    showToast('Actividad añadida. Se actualizó Budget y Reminders.');
+    showToast('Actividad añadida.');
   };
 
   const handleAddExpense = (e) => {
@@ -253,14 +345,11 @@ export default function BonVoyageApp() {
       expenses: [{ id: `exp-${Date.now()}`, ...newExp, paidBy: payer, amount: Number(newExp.amount) }, ...prev.expenses]
     }));
     setNewExp({ title: '', amount: '', category: 'Comida', paidBy: activeTrip?.companions?.[0] || 'Ana' });
-    showToast('Gasto registrado y presupuesto recalculado.');
+    showToast('Gasto registrado.');
   };
 
   const handleDeleteExpense = (id) => {
-    setData((prev) => ({
-      ...prev,
-      expenses: prev.expenses.filter((exp) => exp.id !== id)
-    }));
+    setData((prev) => ({ ...prev, expenses: prev.expenses.filter((exp) => exp.id !== id) }));
     showToast('Gasto eliminado.');
   };
 
@@ -275,64 +364,33 @@ export default function BonVoyageApp() {
   const handleAddWardrobe = (e) => {
     e.preventDefault();
     if (!newItem.name) return;
-    setData((prev) => ({
-      ...prev,
-      wardrobe: [{ id: `w-${Date.now()}`, ...newItem, packed: false }, ...prev.wardrobe]
-    }));
+    setData((prev) => ({ ...prev, wardrobe: [{ id: `w-${Date.now()}`, ...newItem, packed: false }, ...prev.wardrobe] }));
     setNewItem({ name: '', category: 'Top', weather: 'Fresco', image: null });
-    showToast('Prenda añadida a tu Outfit Planner.');
-  };
-
-  const togglePacked = (id) => {
-    setData((prev) => ({
-      ...prev,
-      wardrobe: prev.wardrobe.map((w) => (w.id === id ? { ...w, packed: !w.packed } : w))
-    }));
+    showToast('Prenda añadida.');
   };
 
   const applyPlanB = (scenario) => {
     if (scenario === 'rain') {
       setData((prev) => ({
         ...prev,
-        itinerary: prev.itinerary.map((a) =>
-          a.outdoor
-            ? {
-                ...a,
-                title: `[Plan B Techado] Alternativa interior: ${a.title}`,
-                outfitTag: 'Rompevientos / impermeable + calzado cerrado'
-              }
-            : a
-        ),
-        reminders: [
-          { id: `rem-${Date.now()}`, text: 'Activar Plan B por lluvia: llevar paraguas y chamarra impermeable', category: 'Equipaje', done: false },
-          ...prev.reminders
-        ]
+        itinerary: prev.itinerary.map((a) => (a.outdoor ? { ...a, title: `[Plan B Techado] ${a.title}`, outfitTag: 'Impermeable + calzado cerrado' } : a)),
+        reminders: [{ id: `rem-${Date.now()}`, text: 'Plan B lluvia: llevar impermeable', category: 'Equipaje', done: false }, ...prev.reminders]
       }));
-      showToast('Plan B por lluvia aplicado: se adaptó Itinerary, Outfit y Reminders.');
+      showToast('Plan B por lluvia aplicado.');
     } else if (scenario === 'tired') {
       setData((prev) => ({
         ...prev,
-        itinerary: prev.itinerary.map((a, idx) =>
-          idx === 0 ? { ...a, title: `[Relax] ${a.title} (ritmo tranquilo)`, outfitTag: 'Ropa ultra cómoda' } : a
-        ),
-        reminders: [
-          { id: `rem-${Date.now()}`, text: 'Tarde libre de descanso reprogramada', category: 'Actividad', done: false },
-          ...prev.reminders
-        ]
+        itinerary: prev.itinerary.map((a, idx) => (idx === 0 ? { ...a, title: `[Relax] ${a.title}`, outfitTag: 'Ropa ultra cómoda' } : a)),
+        reminders: [{ id: `rem-${Date.now()}`, text: 'Tarde libre de descanso', category: 'Actividad', done: false }, ...prev.reminders]
       }));
-      showToast('Plan B de descanso aplicado en tu itinerario.');
-    } else if (scenario === 'budget') {
+      showToast('Plan B de descanso aplicado.');
+    } else {
       setData((prev) => ({
         ...prev,
-        itinerary: prev.itinerary.map((a) =>
-          a.cost > 1000 ? { ...a, title: `[Económico] Opción local en lugar de: ${a.title}`, cost: Math.round(a.cost * 0.5) } : a
-        ),
-        reminders: [
-          { id: `rem-${Date.now()}`, text: 'Revisar gastos ajustados tras imprevisto', category: 'Presupuesto', done: false },
-          ...prev.reminders
-        ]
+        itinerary: prev.itinerary.map((a) => (a.cost > 1000 ? { ...a, title: `[Económico] ${a.title}`, cost: Math.round(a.cost * 0.5) } : a)),
+        reminders: [{ id: `rem-${Date.now()}`, text: 'Revisar gastos ajustados', category: 'Presupuesto', done: false }, ...prev.reminders]
       }));
-      showToast('Plan B económico aplicado: se optimizaron costos en actividades.');
+      showToast('Plan B económico aplicado.');
     }
   };
 
@@ -340,16 +398,10 @@ export default function BonVoyageApp() {
     const payer = activeTrip?.companions?.[0] || 'Yo';
     setData((prev) => ({
       ...prev,
-      expenses: [
-        { id: `exp-rt-${Date.now()}`, title: 'Gasolina + Casetas (Road Trip)', amount: Math.round(totalRoadTripCost), category: 'Transporte', paidBy: payer },
-        ...prev.expenses
-      ],
-      reminders: [
-        { id: `rem-rt-${Date.now()}`, text: `Cargar gasolina para ${data.roadTrip.distanceKm} km`, category: 'Gasolina', done: false },
-        ...prev.reminders
-      ]
+      expenses: [{ id: `exp-rt-${Date.now()}`, title: 'Gasolina + Casetas (Road Trip)', amount: Math.round(totalRoadTripCost), category: 'Transporte', paidBy: payer }, ...prev.expenses],
+      reminders: [{ id: `rem-rt-${Date.now()}`, text: `Cargar gasolina para ${data.roadTrip.distanceKm} km`, category: 'Gasolina', done: false }, ...prev.reminders]
     }));
-    showToast('Costos de Road Trip enviados a Smart Budget y Reminders.');
+    showToast('Enviado a Smart Budget y Reminders.');
   };
 
   return (
@@ -359,16 +411,13 @@ export default function BonVoyageApp() {
           <h1 className="text-2xl font-semibold tracking-tight">Bon Voyage</h1>
           <p className="text-xs text-[#E4DFD5] mt-1 italic">Life happens. Your trip adapts.</p>
         </div>
-
         <nav className="space-y-1.5 flex-1">
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => setActiveTab(id)}
               className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition ${
-                activeTab === id
-                  ? 'bg-[#C87D55] text-white shadow-sm'
-                  : 'text-[#F7F4EF]/85 hover:bg-white/10'
+                activeTab === id ? 'bg-[#C87D55] text-white shadow-sm' : 'text-[#F7F4EF]/85 hover:bg-white/10'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -376,7 +425,6 @@ export default function BonVoyageApp() {
             </button>
           ))}
         </nav>
-
         <div className="mt-6 p-4 rounded-xl bg-white/10 text-xs space-y-1">
           <p className="opacity-75">Viaje activo</p>
           <p className="font-semibold text-sm">{activeTrip?.name || 'Sin viaje seleccionado'}</p>
@@ -389,9 +437,7 @@ export default function BonVoyageApp() {
           <h1 className="text-lg font-semibold leading-tight">Bon Voyage</h1>
           <p className="text-[11px] text-[#E4DFD5] italic">Life happens. Your trip adapts.</p>
         </div>
-        <span className="text-xs bg-white/15 px-2.5 py-1 rounded-full">
-          {activeTrip ? getCountdown(activeTrip.startDate) : 'Sin viaje'}
-        </span>
+        <span className="text-xs bg-white/15 px-2.5 py-1 rounded-full">{activeTrip ? getCountdown(activeTrip.startDate) : 'Sin viaje'}</span>
       </header>
 
       <main className="flex-1 p-4 md:p-8 pb-24 md:pb-8 max-w-5xl mx-auto w-full space-y-6">
@@ -409,171 +455,122 @@ export default function BonVoyageApp() {
                 <h2 className="text-2xl font-semibold text-[#5F7367]">My Trips</h2>
                 <p className="text-sm text-[#5F6662]">Crea, edita y selecciona tu viaje activo.</p>
               </div>
-              <button
-                type="button"
-                onClick={handleClearAllData}
-                className="self-start sm:self-auto border border-[#E5DED3] bg-white text-[#5F6662] px-4 py-2 rounded-xl text-xs font-medium hover:border-[#C87D55] hover:text-[#C87D55] transition"
-              >
+              <button type="button" onClick={handleClearAllData} className="self-start sm:self-auto border border-[#E5DED3] bg-white text-[#5F6662] px-4 py-2 rounded-xl text-xs font-medium hover:border-[#C87D55] hover:text-[#C87D55]">
                 Borrar ejemplos y empezar en blanco
               </button>
             </div>
-
-            {data.trips.length === 0 ? (
-              <div className="bg-white p-6 rounded-2xl border border-[#E5DED3] text-sm text-[#5F6662]">
-                No tienes viajes guardados todavía. Usa el formulario de abajo para crear el primero.
-              </div>
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2">
-                {data.trips.map((trip) => (
-                  <div
-                    key={trip.id}
-                    onClick={() => setData((prev) => ({ ...prev, activeTripId: trip.id }))}
-                    className={`cursor-pointer p-5 rounded-2xl border transition bg-white ${
-                      activeTrip && trip.id === activeTrip.id ? 'border-[#C87D55] ring-2 ring-[#C87D55]/20' : 'border-[#E5DED3] hover:border-[#5F7367]/40'
-                    }`}
-                  >
-                    <div className="flex justify-between items-start gap-2">
-                      <div>
-                        <h3 className="font-semibold text-lg">{trip.name}</h3>
-                        <p className="text-sm text-[#5F6662] flex items-center gap-1 mt-0.5">
-                          <MapPin className="w-3.5 h-3.5" /> {trip.destination}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#F7F4EF] text-[#5F7367]">
-                          {getCountdown(trip.startDate)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteTrip(e, trip.id)}
-                          className="text-[#5F6662] hover:text-red-600"
-                          aria-label="Eliminar viaje"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {data.trips.map((trip) => (
+                <div
+                  key={trip.id}
+                  onClick={() => setData((prev) => ({ ...prev, activeTripId: trip.id }))}
+                  className={`cursor-pointer p-5 rounded-2xl border transition bg-white ${
+                    activeTrip && trip.id === activeTrip.id ? 'border-[#C87D55] ring-2 ring-[#C87D55]/20' : 'border-[#E5DED3]'
+                  }`}
+                >
+                  <div className="flex justify-between items-start gap-2">
+                    <div>
+                      <h3 className="font-semibold text-lg">{trip.name}</h3>
+                      <p className="text-sm text-[#5F6662] flex items-center gap-1 mt-0.5"><MapPin className="w-3.5 h-3.5" /> {trip.destination}</p>
                     </div>
-                    <div className="mt-4 flex flex-wrap gap-3 text-xs text-[#5F6662]">
-                      <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {trip.startDate} → {trip.endDate}</span>
-                      <span className="flex items-center gap-1"><Users className="w-3.5 h-3.5" /> {trip.companions.join(', ')}</span>
-                    </div>
+                    <button type="button" onClick={(e) => handleDeleteTrip(e, trip.id)} className="text-[#5F6662] hover:text-red-600">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
-                ))}
-              </div>
-            )}
-
+                  <div className="mt-4 flex flex-wrap gap-3 text-xs text-[#5F6662]">
+                    <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {trip.startDate} → {trip.endDate}</span>
+                    <span className="flex items-center gap-1"><Users className="w-3.5 h-3.5" /> {trip.companions.join(', ')}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
             <form onSubmit={handleAddTrip} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-4">
               <h3 className="font-semibold text-[#5F7367]">Nuevo viaje</h3>
               <div className="grid gap-3 md:grid-cols-2">
-                <input
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  placeholder="Nombre del viaje (ej. Playa Oaxaca)"
-                  value={newTrip.name}
-                  onChange={(e) => setNewTrip({ ...newTrip, name: e.target.value })}
-                />
-                <input
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  placeholder="Destino"
-                  value={newTrip.destination}
-                  onChange={(e) => setNewTrip({ ...newTrip, destination: e.target.value })}
-                />
-                <input
-                  type="date"
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  value={newTrip.startDate}
-                  onChange={(e) => setNewTrip({ ...newTrip, startDate: e.target.value })}
-                />
-                <input
-                  type="date"
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  value={newTrip.endDate}
-                  onChange={(e) => setNewTrip({ ...newTrip, endDate: e.target.value })}
-                />
-                <input
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  placeholder="Acompañantes (separados por coma)"
-                  value={newTrip.companions}
-                  onChange={(e) => setNewTrip({ ...newTrip, companions: e.target.value })}
-                />
-                <input
-                  type="number"
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  placeholder="Presupuesto total ($)"
-                  value={newTrip.budgetLimit}
-                  onChange={(e) => setNewTrip({ ...newTrip, budgetLimit: e.target.value })}
-                />
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Nombre del viaje" value={newTrip.name} onChange={(e) => setNewTrip({ ...newTrip, name: e.target.value })} />
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Destino" value={newTrip.destination} onChange={(e) => setNewTrip({ ...newTrip, destination: e.target.value })} />
+                <input type="date" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newTrip.startDate} onChange={(e) => setNewTrip({ ...newTrip, startDate: e.target.value })} />
+                <input type="date" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newTrip.endDate} onChange={(e) => setNewTrip({ ...newTrip, endDate: e.target.value })} />
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Acompañantes" value={newTrip.companions} onChange={(e) => setNewTrip({ ...newTrip, companions: e.target.value })} />
+                <input type="number" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Presupuesto ($)" value={newTrip.budgetLimit} onChange={(e) => setNewTrip({ ...newTrip, budgetLimit: e.target.value })} />
               </div>
-              <button className="bg-[#5F7367] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#4E6055] flex items-center gap-2">
-                <Plus className="w-4 h-4" /> Guardar viaje
-              </button>
+              <button className="bg-[#5F7367] text-white px-5 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2"><Plus className="w-4 h-4" /> Guardar viaje</button>
             </form>
           </div>
         )}
 
         {activeTab === 'itinerary' && (
           <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-semibold text-[#5F7367]">Itinerary</h2>
-              <p className="text-sm text-[#5F6662]">Al agregar una actividad con costo, se actualiza Smart Budget y Reminders automáticamente.</p>
-            </div>
-
+            <div><h2 className="text-2xl font-semibold text-[#5F7367]">Itinerary</h2></div>
             <div className="space-y-3">
               {data.itinerary.map((act) => (
-                <div key={act.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div key={act.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2 text-xs text-[#C87D55] font-medium">
-                      <span>{act.day}</span> • <Clock className="w-3 h-3" /> <span>{act.time}</span> • <span>{act.type}</span>
-                    </div>
+                    <div className="text-xs text-[#C87D55] font-medium">{act.day} • {act.time} • {act.type}</div>
                     <h3 className="font-semibold mt-1">{act.title}</h3>
-                    <p className="text-xs text-[#5F6662] mt-0.5 flex flex-wrap items-center gap-3">
-                      <span className="flex items-center gap-1"><MapPin className="w-3 h-3" /> {act.location}</span>
-                      <span className="flex items-center gap-1"><Shirt className="w-3 h-3" /> {act.outfitTag}</span>
-                    </p>
+                    <p className="text-xs text-[#5F6662]">{act.location} • {act.outfitTag}</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-semibold text-[#5F7367]">${act.cost.toLocaleString()}</span>
-                    <button
-                      type="button"
-                      onClick={() => setData((prev) => ({ ...prev, itinerary: prev.itinerary.filter((i) => i.id !== act.id) }))}
-                      className="text-[#5F6662] hover:text-red-600"
-                      aria-label="Eliminar actividad"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <button type="button" onClick={() => setData((prev) => ({ ...prev, itinerary: prev.itinerary.filter((i) => i.id !== act.id) }))} className="text-[#5F6662] hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
                   </div>
                 </div>
               ))}
             </div>
-
-            <form onSubmit={handleAddActivity} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
-              <h3 className="font-semibold text-[#5F7367]">Agregar actividad</h3>
-              <div className="grid gap-3 md:grid-cols-3">
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Día (ej. Día 2)" value={newAct.day} onChange={(e) => setNewAct({ ...newAct, day: e.target.value })} />
-                <input type="time" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newAct.time} onChange={(e) => setNewAct({ ...newAct, time: e.target.value })} />
-                <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newAct.type} onChange={(e) => setNewAct({ ...newAct, type: e.target.value })}>
-                  <option>Turismo</option><option>Restaurante</option><option>Actividad</option><option>Descanso</option>
-                </select>
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Nombre de la actividad" value={newAct.title} onChange={(e) => setNewAct({ ...newAct, title: e.target.value })} />
-                <input type="number" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Costo estimado ($)" value={newAct.cost} onChange={(e) => setNewAct({ ...newAct, cost: e.target.value })} />
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Ubicación" value={newAct.location} onChange={(e) => setNewAct({ ...newAct, location: e.target.value })} />
-                <label className="flex items-center gap-2 text-sm text-[#5F6662]">
-                  <input type="checkbox" checked={newAct.outdoor} onChange={(e) => setNewAct({ ...newAct, outdoor: e.target.checked })} />
-                  Al aire libre
-                </label>
-              </div>
-              <button className="bg-[#5F7367] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#4E6055] flex items-center gap-2">
-                <Plus className="w-4 h-4" /> Agregar al itinerario
-              </button>
+            <form onSubmit={handleAddActivity} className="bg-white p-5 rounded-2xl border border-[#E5DED3] grid gap-3 md:grid-cols-3">
+              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Día" value={newAct.day} onChange={(e) => setNewAct({ ...newAct, day: e.target.value })} />
+              <input type="time" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newAct.time} onChange={(e) => setNewAct({ ...newAct, time: e.target.value })} />
+              <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newAct.type} onChange={(e) => setNewAct({ ...newAct, type: e.target.value })}><option>Turismo</option><option>Restaurante</option><option>Actividad</option></select>
+              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Actividad" value={newAct.title} onChange={(e) => setNewAct({ ...newAct, title: e.target.value })} />
+              <input type="number" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Costo ($)" value={newAct.cost} onChange={(e) => setNewAct({ ...newAct, cost: e.target.value })} />
+              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Ubicación" value={newAct.location} onChange={(e) => setNewAct({ ...newAct, location: e.target.value })} />
+              <button className="bg-[#5F7367] text-white px-5 py-2.5 rounded-xl text-sm font-medium">Agregar</button>
             </form>
           </div>
         )}
 
         {activeTab === 'outfit' && (
           <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-semibold text-[#5F7367]">Outfit Planner</h2>
-              <p className="text-sm text-[#5F6662]">Clima del destino: <strong>{activeTrip?.weather || 'Por definir'}</strong> • Estilo: <strong>{activeTrip?.style || 'Casual'}</strong></p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-semibold text-[#5F7367]">Outfit Planner</h2>
+                <p className="text-sm text-[#5F6662]">Clima: <strong>{activeTrip?.weather || 'Por definir'}</strong></p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  className="border border-[#E5DED3] bg-white rounded-xl px-3 py-2 text-xs"
+                  placeholder="Ocasión (ej. Cena, Playa)"
+                  value={outfitOccasion}
+                  onChange={(e) => setOutfitOccasion(e.target.value)}
+                />
+                <button
+                  type="button"
+                  disabled={loadingOutfitAi}
+                  onClick={handleGenerateAiOutfits}
+                  className="bg-[#C87D55] text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-[#B36C46] inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {loadingOutfitAi ? 'Armando...' : 'Armar outfits con IA'}
+                </button>
+              </div>
             </div>
+
+            {aiOutfits.length > 0 && (
+              <div className="grid gap-4 md:grid-cols-2">
+                {aiOutfits.map((o, idx) => (
+                  <div key={idx} className="bg-white p-5 rounded-2xl border border-[#C87D55]/40 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-semibold text-[#5F7367]">{o.title}</h3>
+                      <span className="text-xs bg-[#F7F4EF] px-2.5 py-1 rounded-full text-[#C87D55]">{o.occasion}</span>
+                    </div>
+                    <ul className="text-sm space-y-1 list-disc list-inside">
+                      {(o.items || []).map((it, i) => <li key={i}>{it}</li>)}
+                    </ul>
+                    <p className="text-xs text-[#5F6662] pt-1">{o.tip}</p>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {data.wardrobe.map((item) => (
@@ -582,9 +579,7 @@ export default function BonVoyageApp() {
                     {item.image ? (
                       <img src={item.image} alt={item.name} className="w-12 h-12 rounded-xl object-cover border border-[#E5DED3]" />
                     ) : (
-                      <div className="w-12 h-12 rounded-xl bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]">
-                        <Shirt className="w-5 h-5" />
-                      </div>
+                      <div className="w-12 h-12 rounded-xl bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]"><Shirt className="w-5 h-5" /></div>
                     )}
                     <div>
                       <p className={`font-medium text-sm ${item.packed ? 'line-through text-[#5F6662]' : ''}`}>{item.name}</p>
@@ -592,15 +587,10 @@ export default function BonVoyageApp() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => togglePacked(item.id)} className="text-[#5F7367]">
+                    <button type="button" onClick={() => setData((prev) => ({ ...prev, wardrobe: prev.wardrobe.map((w) => (w.id === item.id ? { ...w, packed: !w.packed } : w)) }))} className="text-[#5F7367]">
                       {item.packed ? <CheckCircle2 className="w-5 h-5 text-[#C87D55]" /> : <Circle className="w-5 h-5" />}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setData((prev) => ({ ...prev, wardrobe: prev.wardrobe.filter((w) => w.id !== item.id) }))}
-                      className="text-[#5F6662] hover:text-red-600"
-                      aria-label="Eliminar prenda"
-                    >
+                    <button type="button" onClick={() => setData((prev) => ({ ...prev, wardrobe: prev.wardrobe.filter((w) => w.id !== item.id) }))} className="text-[#5F6662] hover:text-red-600">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
@@ -609,277 +599,242 @@ export default function BonVoyageApp() {
             </div>
 
             <form onSubmit={handleAddWardrobe} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
-              <h3 className="font-semibold text-[#5F7367]">Subir prenda a tu checklist</h3>
+              <h3 className="font-semibold text-[#5F7367]">Subir prenda</h3>
               <div className="grid gap-3 md:grid-cols-3">
                 <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Nombre de la prenda" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} />
-                <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value })}>
-                  <option>Top</option><option>Bottom</option><option>Abrigo</option><option>Calzado</option><option>Accesorios</option>
-                </select>
+                <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value })}><option>Top</option><option>Bottom</option><option>Abrigo</option><option>Calzado</option><option>Accesorios</option></select>
                 <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Clima ideal" value={newItem.weather} onChange={(e) => setNewItem({ ...newItem, weather: e.target.value })} />
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <label className="cursor-pointer inline-flex items-center gap-2 text-sm border border-[#E5DED3] px-4 py-2 rounded-xl bg-[#F7F4EF] hover:bg-[#EAE3D8]">
+                <label className="cursor-pointer inline-flex items-center gap-2 text-sm border border-[#E5DED3] px-4 py-2 rounded-xl bg-[#F7F4EF]">
                   <Upload className="w-4 h-4 text-[#5F7367]" /> Subir foto
                   <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
                 </label>
-                <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium hover:bg-[#4E6055]">
-                  Guardar prenda
-                </button>
+                <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium">Guardar prenda</button>
               </div>
             </form>
           </div>
         )}
 
-        {activeTab === 'budget' && (
+        {activeTab === 'aichecklist' && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-2xl font-semibold text-[#5F7367]">Smart Budget</h2>
-              <p className="text-sm text-[#5F6662]">Control automático y división entre {companionsCount} viajeros.</p>
+              <h2 className="text-2xl font-semibold text-[#5F7367]">AI Checklist</h2>
+              <p className="text-sm text-[#5F6662]">Pide sugerencias por tipo de viaje (ej. playa), agrégalas a tu lista y márcalas con check.</p>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3]">
-                <p className="text-xs text-[#5F6662]">Presupuesto total</p>
-                <p className="text-2xl font-semibold mt-1">${(activeTrip?.budgetLimit || 0).toLocaleString()}</p>
+            <form onSubmit={handleGenerateAiChecklist} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
+              <div className="grid gap-3 md:grid-cols-3">
+                <input
+                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
+                  placeholder="Tipo de viaje (ej. Playa, Nieve, Ciudad)"
+                  value={checklistPrompt}
+                  onChange={(e) => setChecklistPrompt(e.target.value)}
+                />
+                <input
+                  type="number"
+                  min="1"
+                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
+                  placeholder="Días"
+                  value={checklistDays}
+                  onChange={(e) => setChecklistDays(e.target.value)}
+                />
+                <input
+                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
+                  placeholder="Notas (ej. con bebé, sin documentar)"
+                  value={checklistNotes}
+                  onChange={(e) => setChecklistNotes(e.target.value)}
+                />
               </div>
-              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3]">
-                <p className="text-xs text-[#5F6662]">Gastado</p>
-                <p className="text-2xl font-semibold text-[#C87D55] mt-1">${totalSpent.toLocaleString()}</p>
-              </div>
-              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3]">
-                <p className="text-xs text-[#5F6662]">Disponible ({`~$${Math.round(totalSpent / companionsCount).toLocaleString()} c/u`})</p>
-                <p className={`text-2xl font-semibold mt-1 ${remainingBudget < 0 ? 'text-red-600' : 'text-[#5F7367]'}`}>
-                  ${remainingBudget.toLocaleString()}
-                </p>
-              </div>
-            </div>
+              <button
+                type="submit"
+                disabled={loadingChecklistAi}
+                className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#B36C46] inline-flex items-center gap-2 disabled:opacity-60"
+              >
+                <Sparkles className="w-4 h-4" />
+                {loadingChecklistAi ? 'Generando...' : 'Generar checklist con IA'}
+              </button>
+            </form>
 
-            <div className="space-y-2">
-              {data.expenses.map((exp) => (
-                <div key={exp.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-medium text-sm">{exp.title}</p>
-                    <p className="text-xs text-[#5F6662]">{exp.category} • Pagó: {exp.paidBy}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-semibold text-sm text-[#C87D55]">${Number(exp.amount).toLocaleString()}</span>
+            {suggestedItems.length > 0 && (
+              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-semibold text-[#5F7367]">Sugerencias de la IA</h3>
+                  <button type="button" onClick={addAllSuggestedToChecklist} className="text-xs bg-[#5F7367] text-white px-3 py-1.5 rounded-lg">
+                    Agregar todo
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {suggestedItems.map((sug) => (
+                    <div key={sug.id} className="flex items-center justify-between gap-3 py-1.5 border-b border-[#F2ECE3] last:border-none">
+                      <span className="text-sm">{sug.text} <span className="text-xs text-[#5F6662]">({sug.category})</span></span>
+                      <button
+                        type="button"
+                        disabled={sug.added}
+                        onClick={() => addSuggestedToChecklist(sug)}
+                        className={`text-xs px-3 py-1 rounded-lg font-medium ${sug.added ? 'bg-[#EAE3D8] text-[#5F6662]' : 'bg-[#C87D55] text-white'}`}
+                      >
+                        {sug.added ? 'Agregado' : '+ Agregar'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold text-[#5F7367]">Mi checklist ({data.aiChecklist.filter((c) => c.checked).length}/{data.aiChecklist.length})</h3>
+                {data.aiChecklist.length > 0 && (
+                  <button type="button" onClick={() => setData((prev) => ({ ...prev, aiChecklist: [] }))} className="text-xs text-[#5F6662] hover:text-red-600">
+                    Limpiar lista
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  className="flex-1 border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
+                  placeholder="Agregar algo manual..."
+                  value={manualCheckItem}
+                  onChange={(e) => setManualCheckItem(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!manualCheckItem.trim()) return;
+                    setData((prev) => ({
+                      ...prev,
+                      aiChecklist: [{ id: `chk-${Date.now()}`, text: manualCheckItem.trim(), category: 'Manual', checked: false }, ...prev.aiChecklist]
+                    }));
+                    setManualCheckItem('');
+                  }}
+                  className="bg-[#5F7367] text-white px-4 py-2 rounded-xl text-sm"
+                >
+                  Agregar
+                </button>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                {data.aiChecklist.map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => setData((prev) => ({ ...prev, aiChecklist: prev.aiChecklist.map((c) => (c.id === item.id ? { ...c, checked: !c.checked } : c)) }))}
+                    className="cursor-pointer p-3 rounded-xl border border-[#E5DED3] flex items-center justify-between gap-3 hover:bg-[#F7F4EF]/60"
+                  >
+                    <div className="flex items-center gap-3">
+                      {item.checked ? <CheckCircle2 className="w-5 h-5 text-[#C87D55]" /> : <Circle className="w-5 h-5 text-[#5F7367]" />}
+                      <div>
+                        <p className={`text-sm font-medium ${item.checked ? 'line-through text-[#5F6662]' : ''}`}>{item.text}</p>
+                        <p className="text-xs text-[#5F6662]">{item.category}</p>
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleDeleteExpense(exp.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setData((prev) => ({ ...prev, aiChecklist: prev.aiChecklist.filter((c) => c.id !== item.id) }));
+                      }}
                       className="text-[#5F6662] hover:text-red-600"
-                      aria-label="Eliminar gasto"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'budget' && (
+          <div className="space-y-6">
+            <div><h2 className="text-2xl font-semibold text-[#5F7367]">Smart Budget</h2></div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662]">Presupuesto</p><p className="text-2xl font-semibold mt-1">${(activeTrip?.budgetLimit || 0).toLocaleString()}</p></div>
+              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662]">Gastado</p><p className="text-2xl font-semibold text-[#C87D55] mt-1">${totalSpent.toLocaleString()}</p></div>
+              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662]">Disponible ({companionsCount} pax)</p><p className="text-2xl font-semibold text-[#5F7367] mt-1">${remainingBudget.toLocaleString()}</p></div>
+            </div>
+            <div className="space-y-2">
+              {data.expenses.map((exp) => (
+                <div key={exp.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between">
+                  <div><p className="font-medium text-sm">{exp.title}</p><p className="text-xs text-[#5F6662]">{exp.category} • Pagó: {exp.paidBy}</p></div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-semibold text-sm text-[#C87D55]">${Number(exp.amount).toLocaleString()}</span>
+                    <button type="button" onClick={() => handleDeleteExpense(exp.id)} className="text-[#5F6662] hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+                  </div>
                 </div>
               ))}
             </div>
-
-            <form onSubmit={handleAddExpense} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
-              <h3 className="font-semibold text-[#5F7367]">Registrar gasto</h3>
-              <div className="grid gap-3 md:grid-cols-4">
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Concepto" value={newExp.title} onChange={(e) => setNewExp({ ...newExp, title: e.target.value })} />
-                <input type="number" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Monto ($)" value={newExp.amount} onChange={(e) => setNewExp({ ...newExp, amount: e.target.value })} />
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Pagó" value={newExp.paidBy} onChange={(e) => setNewExp({ ...newExp, paidBy: e.target.value })} />
-              </div>
-              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium hover:bg-[#4E6055]">
-                Registrar gasto
-              </button>
+            <form onSubmit={handleAddExpense} className="bg-white p-5 rounded-2xl border border-[#E5DED3] grid gap-3 md:grid-cols-4">
+              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Concepto" value={newExp.title} onChange={(e) => setNewExp({ ...newExp, title: e.target.value })} />
+              <input type="number" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Monto ($)" value={newExp.amount} onChange={(e) => setNewExp({ ...newExp, amount: e.target.value })} />
+              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Pagó" value={newExp.paidBy} onChange={(e) => setNewExp({ ...newExp, paidBy: e.target.value })} />
+              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium md:col-span-4">Registrar gasto</button>
             </form>
           </div>
         )}
 
         {activeTab === 'roadtrip' && (
           <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-semibold text-[#5F7367]">Road Trip</h2>
-              <p className="text-sm text-[#5F6662]">Calcula gasolina, autonomía, casetas y paradas estratégicas.</p>
-            </div>
-
+            <div><h2 className="text-2xl font-semibold text-[#5F7367]">Road Trip</h2></div>
             <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] grid gap-4 md:grid-cols-2">
-              {Object.entries({
-                distanceKm: 'Distancia total (km)',
-                efficiencyKmL: 'Rendimiento del auto (km/L)',
-                gasPricePerL: 'Precio gasolina ($/L)',
-                tankCapacityL: 'Capacidad del tanque (L)',
-                tolls: 'Casetas estimadas ($)'
-              }).map(([key, label]) => (
+              {Object.entries({ distanceKm: 'Distancia (km)', efficiencyKmL: 'Rendimiento (km/L)', gasPricePerL: 'Gasolina ($/L)', tankCapacityL: 'Tanque (L)', tolls: 'Casetas ($)' }).map(([key, label]) => (
                 <label key={key} className="text-sm space-y-1">
                   <span className="text-[#5F6662]">{label}</span>
-                  <input
-                    type="number"
-                    className="w-full border border-[#E5DED3] rounded-xl px-3 py-2 bg-[#F7F4EF]/50"
-                    value={data.roadTrip[key]}
-                    onChange={(e) => setData((prev) => ({ ...prev, roadTrip: { ...prev.roadTrip, [key]: Number(e.target.value) } }))}
-                  />
+                  <input type="number" className="w-full border border-[#E5DED3] rounded-xl px-3 py-2 bg-[#F7F4EF]/50" value={data.roadTrip[key]} onChange={(e) => setData((prev) => ({ ...prev, roadTrip: { ...prev.roadTrip, [key]: Number(e.target.value) } }))} />
                 </label>
               ))}
             </div>
-
             <div className="grid gap-4 sm:grid-cols-3">
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]">
-                <p className="text-xs text-[#5F6662] flex items-center gap-1"><Fuel className="w-3.5 h-3.5" /> Gasolina estimada</p>
-                <p className="text-xl font-semibold mt-1">${Math.round(gasCost).toLocaleString()} ({litersNeeded.toFixed(1)} L)</p>
-              </div>
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]">
-                <p className="text-xs text-[#5F6662] flex items-center gap-1"><Coffee className="w-3.5 h-3.5" /> Paradas sugeridas</p>
-                <p className="text-xl font-semibold mt-1">{stopsNeeded} recarga{stopsNeeded === 1 ? '' : 's'} • Autonomía {Math.round(fullRangeKm)} km</p>
-              </div>
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]">
-                <p className="text-xs text-[#5F6662]">Total Road Trip</p>
-                <p className="text-xl font-semibold text-[#C87D55] mt-1">${Math.round(totalRoadTripCost).toLocaleString()}</p>
-              </div>
+              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662] flex items-center gap-1"><Fuel className="w-3.5 h-3.5" /> Gasolina</p><p className="text-xl font-semibold mt-1">${Math.round(gasCost).toLocaleString()}</p></div>
+              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662] flex items-center gap-1"><Coffee className="w-3.5 h-3.5" /> Paradas</p><p className="text-xl font-semibold mt-1">{stopsNeeded} recarga(s)</p></div>
+              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662]">Total</p><p className="text-xl font-semibold text-[#C87D55] mt-1">${Math.round(totalRoadTripCost).toLocaleString()}</p></div>
             </div>
-
-            <button
-              type="button"
-              onClick={syncRoadTripToBudget}
-              className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#B36C46] inline-flex items-center gap-2"
-            >
-              Enviar a Smart Budget y Reminders <ArrowRight className="w-4 h-4" />
-            </button>
+            <button type="button" onClick={syncRoadTripToBudget} className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium inline-flex items-center gap-2">Enviar a Smart Budget <ArrowRight className="w-4 h-4" /></button>
           </div>
         )}
 
         {activeTab === 'planb' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-semibold text-[#5F7367]">Plan B</h2>
-              <p className="text-sm text-[#5F6662]">Life happens. Your trip adapts. Toca un escenario y reorganiza tus secciones conectadas al instante.</p>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
-                <CloudRain className="w-7 h-7 text-[#5F7367]" />
-                <h3 className="font-semibold">Lluvia o mal clima</h3>
-                <p className="text-xs text-[#5F6662]">Cambia actividades al aire libre a opciones techadas, sugiere impermeable y agrega recordatorio.</p>
-                <button type="button" onClick={() => applyPlanB('rain')} className="w-full bg-[#5F7367] text-white py-2 rounded-xl text-sm font-medium">
-                  Aplicar Plan B
-                </button>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
-                <RefreshCw className="w-7 h-7 text-[#C87D55]" />
-                <h3 className="font-semibold">Cansancio o retraso</h3>
-                <p className="text-xs text-[#5F6662]">Ajusta el ritmo del itinerario, recomienda ropa cómoda y crea un recordatorio de descanso.</p>
-                <button type="button" onClick={() => applyPlanB('tired')} className="w-full bg-[#C87D55] text-white py-2 rounded-xl text-sm font-medium">
-                  Aplicar Plan B
-                </button>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
-                <Wallet className="w-7 h-7 text-[#5F7367]" />
-                <h3 className="font-semibold">Gasto inesperado</h3>
-                <p className="text-xs text-[#5F6662]">Optimiza costos de actividades futuras a la mitad para cuidar tu Smart Budget.</p>
-                <button type="button" onClick={() => applyPlanB('budget')} className="w-full bg-[#5F7367] text-white py-2 rounded-xl text-sm font-medium">
-                  Aplicar Plan B
-                </button>
-              </div>
-            </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3"><CloudRain className="w-7 h-7 text-[#5F7367]" /><h3 className="font-semibold">Lluvia</h3><button type="button" onClick={() => applyPlanB('rain')} className="w-full bg-[#5F7367] text-white py-2 rounded-xl text-sm">Aplicar</button></div>
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3"><RefreshCw className="w-7 h-7 text-[#C87D55]" /><h3 className="font-semibold">Cansancio</h3><button type="button" onClick={() => applyPlanB('tired')} className="w-full bg-[#C87D55] text-white py-2 rounded-xl text-sm">Aplicar</button></div>
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3"><Wallet className="w-7 h-7 text-[#5F7367]" /><h3 className="font-semibold">Gasto extra</h3><button type="button" onClick={() => applyPlanB('budget')} className="w-full bg-[#5F7367] text-white py-2 rounded-xl text-sm">Aplicar</button></div>
           </div>
         )}
 
         {activeTab === 'docs' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-semibold text-[#5F7367]">My Docs</h2>
-              <p className="text-sm text-[#5F6662]">Organiza tus reservaciones, boletos, seguros y comprobantes de forma privada en este dispositivo.</p>
-            </div>
-
-            <div className="space-y-2">
-              {data.docs.map((doc) => (
-                <div key={doc.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <FileText className="w-5 h-5 text-[#5F7367]" />
-                    <div>
-                      <p className="font-medium text-sm">{doc.name}</p>
-                      <p className="text-xs text-[#5F6662]">{doc.category} • {doc.notes}</p>
-                    </div>
-                  </div>
-                  <button type="button" onClick={() => setData((prev) => ({ ...prev, docs: prev.docs.filter((d) => d.id !== doc.id) }))} className="text-[#5F6662] hover:text-red-600">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newDoc.name) return;
-                setData((prev) => ({ ...prev, docs: [{ id: `doc-${Date.now()}`, ...newDoc, date: new Date().toISOString().slice(0, 10) }, ...prev.docs] }));
-                setNewDoc({ name: '', category: 'Reservación', notes: '' });
-                showToast('Documento guardado en My Docs.');
-              }}
-              className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3"
-            >
-              <h3 className="font-semibold text-[#5F7367]">Agregar registro de documento</h3>
-              <div className="grid gap-3 md:grid-cols-3">
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Nombre (ej. Boleto_Avion.pdf)" value={newDoc.name} onChange={(e) => setNewDoc({ ...newDoc, name: e.target.value })} />
-                <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newDoc.category} onChange={(e) => setNewDoc({ ...newDoc, category: e.target.value })}>
-                  <option>Reservación</option><option>Boleto</option><option>Seguro</option><option>Contrato</option><option>Comprobante</option>
-                </select>
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Notas o código" value={newDoc.notes} onChange={(e) => setNewDoc({ ...newDoc, notes: e.target.value })} />
+          <div className="space-y-4">
+            <h2 className="text-2xl font-semibold text-[#5F7367]">My Docs</h2>
+            {data.docs.map((doc) => (
+              <div key={doc.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between">
+                <div><p className="font-medium text-sm">{doc.name}</p><p className="text-xs text-[#5F6662]">{doc.category} • {doc.notes}</p></div>
+                <button type="button" onClick={() => setData((prev) => ({ ...prev, docs: prev.docs.filter((d) => d.id !== doc.id) }))}><Trash2 className="w-4 h-4" /></button>
               </div>
-              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium hover:bg-[#4E6055]">Guardar documento</button>
+            ))}
+            <form onSubmit={(e) => { e.preventDefault(); if (!newDoc.name) return; setData((prev) => ({ ...prev, docs: [{ id: `doc-${Date.now()}`, ...newDoc, date: '2026-12-31' }, ...prev.docs] })); setNewDoc({ name: '', category: 'Reservación', notes: '' }); }} className="bg-white p-5 rounded-2xl border border-[#E5DED3] grid gap-3 md:grid-cols-3">
+              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" placeholder="Nombre" value={newDoc.name} onChange={(e) => setNewDoc({ ...newDoc, name: e.target.value })} />
+              <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" value={newDoc.category} onChange={(e) => setNewDoc({ ...newDoc, category: e.target.value })}><option>Reservación</option><option>Boleto</option><option>Seguro</option></select>
+              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" placeholder="Notas" value={newDoc.notes} onChange={(e) => setNewDoc({ ...newDoc, notes: e.target.value })} />
+              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm md:col-span-3">Guardar</button>
             </form>
           </div>
         )}
 
         {activeTab === 'reminders' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-semibold text-[#5F7367]">Reminders</h2>
-              <p className="text-sm text-[#5F6662]">Recordatorios generados automáticamente desde tus viajes, itinerario, road trip y Plan B.</p>
-            </div>
-
-            <div className="space-y-2">
-              {data.reminders.map((rem) => (
-                <div
-                  key={rem.id}
-                  onClick={() => setData((prev) => ({
-                    ...prev,
-                    reminders: prev.reminders.map((r) => (r.id === rem.id ? { ...r, done: !r.done } : r))
-                  }))}
-                  className="cursor-pointer bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    {rem.done ? <CheckCircle2 className="w-5 h-5 text-[#C87D55]" /> : <Circle className="w-5 h-5 text-[#5F7367]" />}
-                    <div>
-                      <p className={`text-sm font-medium ${rem.done ? 'line-through text-[#5F6662]' : ''}`}>{rem.text}</p>
-                      <p className="text-xs text-[#5F6662]">{rem.category}</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setData((prev) => ({ ...prev, reminders: prev.reminders.filter((r) => r.id !== rem.id) }));
-                    }}
-                    className="text-[#5F6662] hover:text-red-600"
-                    aria-label="Eliminar recordatorio"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+          <div className="space-y-4">
+            <h2 className="text-2xl font-semibold text-[#5F7367]">Reminders</h2>
+            {data.reminders.map((rem) => (
+              <div key={rem.id} onClick={() => setData((prev) => ({ ...prev, reminders: prev.reminders.map((r) => (r.id === rem.id ? { ...r, done: !r.done } : r)) }))} className="cursor-pointer bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  {rem.done ? <CheckCircle2 className="w-5 h-5 text-[#C87D55]" /> : <Circle className="w-5 h-5 text-[#5F7367]" />}
+                  <span className={`text-sm ${rem.done ? 'line-through text-[#5F6662]' : ''}`}>{rem.text}</span>
                 </div>
-              ))}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newRem.text) return;
-                setData((prev) => ({ ...prev, reminders: [{ id: `rem-${Date.now()}`, ...newRem, done: false }, ...prev.reminders] }));
-                setNewRem({ text: '', category: 'Pendiente' });
-              }}
-              className="bg-white p-5 rounded-2xl border border-[#E5DED3] flex flex-col sm:flex-row gap-3"
-            >
-              <input className="flex-1 border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Nuevo recordatorio..." value={newRem.text} onChange={(e) => setNewRem({ ...newRem, text: e.target.value })} />
-              <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newRem.category} onChange={(e) => setNewRem({ ...newRem, category: e.target.value })}>
-                <option>Pendiente</option><option>Equipaje</option><option>Reservación</option><option>Gasolina</option><option>Actividad</option>
-              </select>
-              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium">Agregar</button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); setData((prev) => ({ ...prev, reminders: prev.reminders.filter((r) => r.id !== rem.id) })); }}><Trash2 className="w-4 h-4" /></button>
+              </div>
+            ))}
+            <form onSubmit={(e) => { e.preventDefault(); if (!newRem.text) return; setData((prev) => ({ ...prev, reminders: [{ id: `rem-${Date.now()}`, ...newRem, done: false }, ...prev.reminders] })); setNewRem({ text: '', category: 'Pendiente' }); }} className="bg-white p-5 rounded-2xl border border-[#E5DED3] flex gap-3">
+              <input className="flex-1 border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" placeholder="Nuevo recordatorio" value={newRem.text} onChange={(e) => setNewRem({ ...newRem, text: e.target.value })} />
+              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm">Agregar</button>
             </form>
           </div>
         )}
@@ -887,13 +842,7 @@ export default function BonVoyageApp() {
 
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5DED3] flex overflow-x-auto px-2 py-2 gap-1 z-20">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => setActiveTab(id)}
-            className={`shrink-0 flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-medium ${
-              activeTab === id ? 'bg-[#5F7367] text-white' : 'text-[#5F6662]'
-            }`}
-          >
+          <button key={id} onClick={() => setActiveTab(id)} className={`shrink-0 flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-medium ${activeTab === id ? 'bg-[#5F7367] text-white' : 'text-[#5F6662]'}`}>
             <Icon className="w-4 h-4 mb-0.5" />
             {label}
           </button>
