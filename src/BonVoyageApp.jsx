@@ -374,9 +374,7 @@ export default function BonVoyageApp() {
         itinerary: prev.itinerary.map((a) => (a.cost > 1000 ? { ...a, title: `[Económico] ${a.title}`, cost: Math.round(a.cost * 0.5) } : a)),
         reminders: [{ id: `rem-${Date.now()}`, text: 'Revisar gastos ajustados', category: 'Presupuesto', done: false }, ...prev.reminders]
       }));
-      showToast('Plan B económico aplicado.');
-    }
-  };
+      
 
   const syncRoadTripToBudget = () => {
     const payer = activeTrip?.companions?.[0] || 'Yo';
