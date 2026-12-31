@@ -555,7 +555,64 @@ export default function BonVoyageApp() {
               </div>
             </div>
 
-            {aiOutfits.length > 0 && (
+           {aiOutfits.length > 0 && (
+  <div className="grid gap-4 md:grid-cols-2">
+    {aiOutfits.map((o, idx) => {
+      const matchedItems = (o.items || []).map((itemName) => {
+        const found = data.wardrobe.find(
+          (w) =>
+            w.name.toLowerCase().includes(itemName.toLowerCase()) ||
+            itemName.toLowerCase().includes(w.name.toLowerCase())
+        );
+        return {
+          label: itemName,
+          image: found?.image || null,
+          category: found?.category || ''
+        };
+      });
+
+      return (
+        <div
+          key={idx}
+          className="bg-[#F2ECE3] p-5 rounded-2xl border border-[#E5DED3] space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold text-[#5F7367]">{o.title}</h3>
+            <span className="text-xs bg-white px-2.5 py-1 rounded-full text-[#C87D55] font-medium">
+              {o.occasion}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {matchedItems.map((m, i) => (
+              <div
+                key={i}
+                className="bg-white rounded-xl p-2 border border-[#E5DED3] flex flex-col items-center text-center gap-1.5"
+              >
+                {m.image ? (
+                  <img
+                    src={m.image}
+                    alt={m.label}
+                    className="w-full h-24 object-cover rounded-lg"
+                  />
+                ) : (
+                  <div className="w-full h-24 rounded-lg bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]">
+                    <Shirt className="w-6 h-6" />
+                  </div>
+                )}
+                <span className="text-[11px] font-medium leading-tight text-[#2C332F]">
+                  {m.label}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <p className="text-xs text-[#5F6662] italic pt-1">{o.tip}</p>
+        </div>
+      );
+    })}
+  </div>
+)}
               <div className="grid gap-4 md:grid-cols-2">
                 {aiOutfits.map((o, idx) => (
                   <div key={idx} className="bg-white p-5 rounded-2xl border border-[#C87D55]/40 space-y-2">
