@@ -115,7 +115,6 @@ const NAV_ITEMS = [
   { id: 'aichecklist', label: 'AI Checklist', icon: ListChecks },
   { id: 'budget', label: 'Smart Budget', icon: Wallet },
   { id: 'roadtrip', label: 'Road Trip', icon: Car },
-  { id: 'planb', label: 'Plan B', icon: ShieldAlert },
   { id: 'docs', label: 'My Docs', icon: FileText },
   { id: 'reminders', label: 'Reminders', icon: Bell }
 ];
@@ -369,22 +368,7 @@ export default function BonVoyageApp() {
     showToast('Prenda añadida.');
   };
 
-  const applyPlanB = (scenario) => {
-    if (scenario === 'rain') {
-      setData((prev) => ({
-        ...prev,
-        itinerary: prev.itinerary.map((a) => (a.outdoor ? { ...a, title: `[Plan B Techado] ${a.title}`, outfitTag: 'Impermeable + calzado cerrado' } : a)),
-        reminders: [{ id: `rem-${Date.now()}`, text: 'Plan B lluvia: llevar impermeable', category: 'Equipaje', done: false }, ...prev.reminders]
-      }));
-      showToast('Plan B por lluvia aplicado.');
-    } else if (scenario === 'tired') {
-      setData((prev) => ({
-        ...prev,
-        itinerary: prev.itinerary.map((a, idx) => (idx === 0 ? { ...a, title: `[Relax] ${a.title}`, outfitTag: 'Ropa ultra cómoda' } : a)),
-        reminders: [{ id: `rem-${Date.now()}`, text: 'Tarde libre de descanso', category: 'Actividad', done: false }, ...prev.reminders]
-      }));
-      showToast('Plan B de descanso aplicado.');
-    } else {
+  
       setData((prev) => ({
         ...prev,
         itinerary: prev.itinerary.map((a) => (a.cost > 1000 ? { ...a, title: `[Económico] ${a.title}`, cost: Math.round(a.cost * 0.5) } : a)),
