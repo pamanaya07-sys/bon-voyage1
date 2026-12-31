@@ -821,13 +821,6 @@ export default function BonVoyageApp() {
           </div>
         )}
 
-        {activeTab === 'planb' && (
-          <div className="grid gap-4 md:grid-cols-3">
-            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3"><CloudRain className="w-7 h-7 text-[#5F7367]" /><h3 className="font-semibold">Lluvia</h3><button type="button" onClick={() => applyPlanB('rain')} className="w-full bg-[#5F7367] text-white py-2 rounded-xl text-sm">Aplicar</button></div>
-            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3"><RefreshCw className="w-7 h-7 text-[#C87D55]" /><h3 className="font-semibold">Cansancio</h3><button type="button" onClick={() => applyPlanB('tired')} className="w-full bg-[#C87D55] text-white py-2 rounded-xl text-sm">Aplicar</button></div>
-            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3"><Wallet className="w-7 h-7 text-[#5F7367]" /><h3 className="font-semibold">Gasto extra</h3><button type="button" onClick={() => applyPlanB('budget')} className="w-full bg-[#5F7367] text-white py-2 rounded-xl text-sm">Aplicar</button></div>
-          </div>
-        )}
 
         {activeTab === 'docs' && (
           <div className="space-y-4">
