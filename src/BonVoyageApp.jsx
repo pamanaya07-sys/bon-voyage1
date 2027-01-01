@@ -94,8 +94,8 @@ const initialTripData = {
     tolls: 420
   },
   docs: [
-    { id: 'doc-1', name: 'Reservación Cabaña Bosque.pdf', category: 'Reservación', date: '2026-01-15', notes: 'Check-in 15:00 hrs' },
-    { id: 'doc-2', name: 'Póliza de Seguro Auto.pdf', category: 'Seguro', date: '2026-01-10', notes: 'Cobertura amplia carretera' }
+    { id: 'doc-1', name: 'Reservación Cabaña Bosque.pdf', category: 'Reservación', date: '2026-01-15', notes: 'Check-in 15:00 hrs', fileData: null, fileName: '' },
+    { id: 'doc-2', name: 'Póliza de Seguro Auto.pdf', category: 'Seguro', date: '2026-01-10', notes: 'Cobertura amplia carretera', fileData: null, fileName: '' }
   ],
   reminders: [
     { id: 'rem-1', text: 'Confirmar hora de check-in en cabaña', category: 'Reservación', done: false },
@@ -151,7 +151,7 @@ export default function BonVoyageApp() {
   const [newTrip, setNewTrip] = useState({ name: '', destination: '', startDate: '', endDate: '', budgetLimit: 10000, companions: 'Ana, Sofía' });
   const [newAct, setNewAct] = useState({ day: 'Día 1', time: '12:00', title: '', location: '', type: 'Turismo', cost: '', outdoor: true });
   const [newExp, setNewExp] = useState({ title: '', amount: '', category: 'Comida', paidBy: 'Ana' });
-  const [newDoc, setNewDoc] = useState({ name: '', category: 'Reservación', notes: '' });
+  const [newDoc, setNewDoc] = useState({ name: '', category: 'Reservación', notes: '', fileData: null, fileName: '' });
   const [newRem, setNewRem] = useState({ text: '', category: 'Pendiente' });
   const [newItem, setNewItem] = useState({ name: '', category: 'Top', weather: 'Fresco', image: null });
 
@@ -366,6 +366,32 @@ export default function BonVoyageApp() {
     setData((prev) => ({ ...prev, wardrobe: [{ id: `w-${Date.now()}`, ...newItem, packed: false }, ...prev.wardrobe] }));
     setNewItem({ name: '', category: 'Top', weather: 'Fresco', image: null });
     showToast('Prenda añadida.');
+  };
+
+  const handleDocFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('El archivo es muy grande (máximo 2 MB).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setNewDoc((prev) => ({
+        ...prev,
+        name: prev.name || file.name,
+        fileData: reader.result,
+        fileName: file.name
+      }));
+      showToast('Archivo listo para guardar.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const getGoogleCalendarUrl = (text) => {
+    const title = encodeURIComponent(`Bon Voyage: ${text}`);
+    const details = encodeURIComponent(`Recordatorio para tu viaje: ${activeTrip?.name || ''}`);
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&details=${details}`;
   };
 
   const syncRoadTripToBudget = () => {
@@ -814,16 +840,57 @@ export default function BonVoyageApp() {
           <div className="space-y-4">
             <h2 className="text-2xl font-semibold text-[#5F7367]">My Docs</h2>
             {data.docs.map((doc) => (
-              <div key={doc.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between">
-                <div><p className="font-medium text-sm">{doc.name}</p><p className="text-xs text-[#5F6662]">{doc.category} • {doc.notes}</p></div>
-                <button type="button" onClick={() => setData((prev) => ({ ...prev, docs: prev.docs.filter((d) => d.id !== doc.id) }))}><Trash2 className="w-4 h-4" /></button>
+              <div key={doc.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium text-sm truncate">{doc.name}</p>
+                  <p className="text-xs text-[#5F6662]">{doc.category} • {doc.notes}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {doc.fileData && (
+                    <a
+                      href={doc.fileData}
+                      download={doc.fileName || doc.name}
+                      className="text-xs bg-[#F7F4EF] border border-[#E5DED3] text-[#5F7367] px-3 py-1.5 rounded-lg font-medium hover:border-[#C87D55]"
+                    >
+                      Abrir / Descargar
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setData((prev) => ({ ...prev, docs: prev.docs.filter((d) => d.id !== doc.id) }))}
+                    className="text-[#5F6662] hover:text-red-600"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
-            <form onSubmit={(e) => { e.preventDefault(); if (!newDoc.name) return; setData((prev) => ({ ...prev, docs: [{ id: `doc-${Date.now()}`, ...newDoc, date: '2026-12-31' }, ...prev.docs] })); setNewDoc({ name: '', category: 'Reservación', notes: '' }); }} className="bg-white p-5 rounded-2xl border border-[#E5DED3] grid gap-3 md:grid-cols-3">
-              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" placeholder="Nombre" value={newDoc.name} onChange={(e) => setNewDoc({ ...newDoc, name: e.target.value })} />
-              <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" value={newDoc.category} onChange={(e) => setNewDoc({ ...newDoc, category: e.target.value })}><option>Reservación</option><option>Boleto</option><option>Seguro</option></select>
-              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm" placeholder="Notas" value={newDoc.notes} onChange={(e) => setNewDoc({ ...newDoc, notes: e.target.value })} />
-              <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm md:col-span-3">Guardar</button>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newDoc.name) return;
+                setData((prev) => ({
+                  ...prev,
+                  docs: [{ id: `doc-${Date.now()}`, ...newDoc, date: new Date().toISOString().slice(0, 10) }, ...prev.docs]
+                }));
+                setNewDoc({ name: '', category: 'Reservación', notes: '', fileData: null, fileName: '' });
+                showToast('Documento guardado.');
+              }}
+              className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3"
+            >
+              <div className="grid gap-3 md:grid-cols-3">
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Nombre" value={newDoc.name} onChange={(e) => setNewDoc({ ...newDoc, name: e.target.value })} />
+                <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newDoc.category} onChange={(e) => setNewDoc({ ...newDoc, category: e.target.value })}><option>Reservación</option><option>Boleto</option><option>Seguro</option></select>
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Notas" value={newDoc.notes} onChange={(e) => setNewDoc({ ...newDoc, notes: e.target.value })} />
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="cursor-pointer inline-flex items-center gap-2 text-sm border border-[#E5DED3] px-4 py-2 rounded-xl bg-[#F7F4EF]">
+                  <Upload className="w-4 h-4 text-[#5F7367]" />
+                  {newDoc.fileName ? newDoc.fileName : 'Adjuntar PDF o imagen'}
+                  <input type="file" accept="application/pdf,image/*" className="hidden" onChange={handleDocFileUpload} />
+                </label>
+                <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium">Guardar</button>
+              </div>
             </form>
           </div>
         )}
@@ -832,12 +899,30 @@ export default function BonVoyageApp() {
           <div className="space-y-4">
             <h2 className="text-2xl font-semibold text-[#5F7367]">Reminders</h2>
             {data.reminders.map((rem) => (
-              <div key={rem.id} onClick={() => setData((prev) => ({ ...prev, reminders: prev.reminders.map((r) => (r.id === rem.id ? { ...r, done: !r.done } : r)) }))} className="cursor-pointer bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  {rem.done ? <CheckCircle2 className="w-5 h-5 text-[#C87D55]" /> : <Circle className="w-5 h-5 text-[#5F7367]" />}
-                  <span className={`text-sm ${rem.done ? 'line-through text-[#5F6662]' : ''}`}>{rem.text}</span>
+              <div key={rem.id} onClick={() => setData((prev) => ({ ...prev, reminders: prev.reminders.map((r) => (r.id === rem.id ? { ...r, done: !r.done } : r)) }))} className="cursor-pointer bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  {rem.done ? <CheckCircle2 className="w-5 h-5 text-[#C87D55] shrink-0" /> : <Circle className="w-5 h-5 text-[#5F7367] shrink-0" />}
+                  <span className={`text-sm truncate ${rem.done ? 'line-through text-[#5F6662]' : ''}`}>{rem.text}</span>
                 </div>
-                <button type="button" onClick={(e) => { e.stopPropagation(); setData((prev) => ({ ...prev, reminders: prev.reminders.filter((r) => r.id !== rem.id) })); }}><Trash2 className="w-4 h-4" /></button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={getGoogleCalendarUrl(rem.text)}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-[11px] bg-[#F7F4EF] border border-[#E5DED3] text-[#5F7367] px-2.5 py-1 rounded-lg font-medium hover:border-[#C87D55]"
+                  >
+                    + Calendar
+                  </a>
+                  <a
+                    href={`mailto:?subject=${encodeURIComponent(`Recordatorio Bon Voyage: ${rem.text}`)}&body=${encodeURIComponent(`No olvides para tu viaje ${activeTrip?.name || ''}: ${rem.text}`)}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-[11px] bg-[#F7F4EF] border border-[#E5DED3] text-[#C87D55] px-2.5 py-1 rounded-lg font-medium hover:border-[#C87D55]"
+                  >
+                    Gmail
+                  </a>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); setData((prev) => ({ ...prev, reminders: prev.reminders.filter((r) => r.id !== rem.id) })); }} className="text-[#5F6662] hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+                </div>
               </div>
             ))}
             <form onSubmit={(e) => { e.preventDefault(); if (!newRem.text) return; setData((prev) => ({ ...prev, reminders: [{ id: `rem-${Date.now()}`, ...newRem, done: false }, ...prev.reminders] })); setNewRem({ text: '', category: 'Pendiente' }); }} className="bg-white p-5 rounded-2xl border border-[#E5DED3] flex gap-3">
