@@ -3,7 +3,7 @@ import {
   Compass, Calendar, Shirt, Wallet, Car,
   FileText, Bell, Plus, Trash2, CheckCircle2, Circle,
   MapPin, Users, Sparkles, Upload,
-  Fuel, Coffee, ArrowRight, ListChecks
+  Fuel, ArrowRight, ListChecks, ImageIcon, CheckSquare
 } from 'lucide-react';
 
 const STORAGE_KEY = 'bon_voyage_data_v1';
@@ -24,7 +24,8 @@ const emptyTripData = {
   docs: [],
   reminders: [],
   aiChecklist: [],
-  aiWardrobeList: []
+  aiGeneratedOutfits: [], // Aquí guardamos los conjuntos generados con imagen desde cero
+  packedOutfitItems: []   // Checklist de prendas que ya se llevan de esos outfits
 };
 
 const initialTripData = {
@@ -64,44 +65,26 @@ const initialTripData = {
       cost: 1600,
       outdoor: true,
       outfitTag: 'Casual chic + chamarra'
-    },
-    {
-      id: 'act-3',
-      day: 'Día 2',
-      time: '10:00',
-      title: 'Paseo en velero por la presa',
-      location: 'Club de Vela',
-      type: 'Actividad',
-      cost: 2400,
-      outdoor: true,
-      outfitTag: 'Rompevientos + lentes de sol'
     }
   ],
   expenses: [
-    { id: 'exp-1', title: 'Hospedaje cabaña (3 noches)', amount: 4800, category: 'Hospedaje', paidBy: 'Ana' },
-    { id: 'exp-2', title: 'Comida frente al lago', amount: 1600, category: 'Comida', paidBy: 'Sofía' }
+    { id: 'exp-1', title: 'Hospedaje cabaña (3 noches)', amount: 4800, category: 'Hospedaje', paidBy: 'Ana' }
   ],
-  wardrobe: [
-    { id: 'w-1', name: 'Suéter tejido crema', category: 'Top', weather: 'Fresco', packed: true, image: null },
-    { id: 'w-2', name: 'Jeans rectos tiro alto', category: 'Bottom', weather: 'Todo clima', packed: true, image: null },
-    { id: 'w-3', name: 'Rompevientos verde olivo', category: 'Abrigo', weather: 'Lluvia / Viento', packed: false, image: null },
-    { id: 'w-4', name: 'Tenis blancos cómodos', category: 'Calzado', weather: 'Caminata', packed: true, image: null }
+  wardrobe: [],
+  aiGeneratedOutfits: [
+    {
+      id: 'gen-1',
+      prompt: 'Outfit casual para tarde fresca en pueblo mágico',
+      image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=600&q=80', // Ejemplo visual inicial
+      title: 'Conjunto Casual Tarde Fresca',
+      items: ['Chamarra de pana café', 'Suéter tejido crema', 'Pantalón de mezclilla azul recto', 'Tenis blancos casuales', 'Lentes de sol']
+    }
   ],
-  aiWardrobeList: [
-    { id: 'wl-1', text: '2 playeras blancas', category: 'Partes de arriba', checked: false },
-    { id: 'wl-2', text: '1 playera negra', category: 'Partes de arriba', checked: false },
-    { id: 'wl-3', text: '1 tank top negra', category: 'Partes de arriba', checked: false },
-    { id: 'wl-4', text: '1 camisa blanca de lino', category: 'Partes de arriba', checked: false },
-    { id: 'wl-5', text: '1 camisa negra', category: 'Partes de arriba', checked: false },
-    { id: 'wl-6', text: '1 camisa de rayas', category: 'Partes de arriba', checked: false },
-    { id: 'wl-7', text: '1 camisa café', category: 'Partes de arriba', checked: false },
-    { id: 'wl-8', text: '1 camisa de crochet o tejido abierto', category: 'Partes de arriba', checked: false },
-    { id: 'wl-9', text: 'Bermudas beige', category: 'Partes de abajo', checked: false },
-    { id: 'wl-10', text: 'Bermudas de mezclilla', category: 'Partes de abajo', checked: false },
-    { id: 'wl-11', text: 'Shorts negros', category: 'Partes de abajo', checked: false },
-    { id: 'wl-12', text: 'Pantalón de lino crudo', category: 'Partes de abajo', checked: false },
-    { id: 'wl-13', text: 'Pantalón negro', category: 'Partes de abajo', checked: false },
-    { id: 'wl-14', text: 'Pantalón verde olivo', category: 'Partes de abajo', checked: false }
+  packedOutfitItems: [
+    { id: 'poi-1', text: 'Chamarra de pana café', packed: false },
+    { id: 'poi-2', text: 'Suéter tejido crema', packed: true },
+    { id: 'poi-3', text: 'Pantalón de mezclilla azul recto', packed: false },
+    { id: 'poi-4', text: 'Tenis blancos casuales', packed: false }
   ],
   roadTrip: {
     distanceKm: 280,
@@ -110,19 +93,9 @@ const initialTripData = {
     tankCapacityL: 45,
     tolls: 420
   },
-  docs: [
-    { id: 'doc-1', name: 'Reservación Cabaña Bosque.pdf', category: 'Reservación', date: '2026-01-15', notes: 'Check-in 15:00 hrs', fileData: null, fileName: '' },
-    { id: 'doc-2', name: 'Póliza de Seguro Auto.pdf', category: 'Seguro', date: '2026-01-10', notes: 'Cobertura amplia carretera', fileData: null, fileName: '' }
-  ],
-  reminders: [
-    { id: 'rem-1', text: 'Confirmar hora de check-in en cabaña', category: 'Reservación', done: false },
-    { id: 'rem-2', text: 'Revisar presión de llantas y nivel de gasolina', category: 'Gasolina', done: false },
-    { id: 'rem-3', text: 'Empacar rompevientos verde olivo', category: 'Equipaje', done: false }
-  ],
-  aiChecklist: [
-    { id: 'chk-1', text: 'Bloqueador solar FPS 50+', category: 'Playa', checked: false },
-    { id: 'chk-2', text: 'Sandalias antiderrapantes', category: 'Playa', checked: true }
-  ]
+  docs: [],
+  reminders: [],
+  aiChecklist: []
 };
 
 const NAV_ITEMS = [
@@ -146,7 +119,8 @@ export default function BonVoyageApp() {
         ...initialTripData,
         ...parsed,
         aiChecklist: parsed.aiChecklist || [],
-        aiWardrobeList: parsed.aiWardrobeList || initialTripData.aiWardrobeList
+        aiGeneratedOutfits: parsed.aiGeneratedOutfits || [],
+        packedOutfitItems: parsed.packedOutfitItems || []
       };
     } catch {
       return initialTripData;
@@ -156,12 +130,9 @@ export default function BonVoyageApp() {
   const [activeTab, setActiveTab] = useState('trips');
   const [toast, setToast] = useState('');
 
-  // IA Outfit Planner
-  const [outfitOccasion, setOutfitOccasion] = useState('Playa');
-  const [wardrobeListDays, setWardrobeListDays] = useState(4);
-  const [aiOutfits, setAiOutfits] = useState([]);
-  const [loadingOutfitAi, setLoadingOutfitAi] = useState(false);
-  const [loadingWardrobeListAi, setLoadingWardrobeListAi] = useState(false);
+  // Outfit Planner desde cero
+  const [customOutfitIdea, setCustomOutfitIdea] = useState('Conjunto para cena en la playa estilo casual elegante');
+  const [loadingOutfitGen, setLoadingOutfitGen] = useState(false);
 
   // IA Checklist
   const [checklistPrompt, setChecklistPrompt] = useState('Playa');
@@ -209,13 +180,10 @@ export default function BonVoyageApp() {
   const distKmNum = Number(data.roadTrip.distanceKm) || 0;
   const effKmLNum = Number(data.roadTrip.efficiencyKmL) || 0;
   const gasPriceNum = Number(data.roadTrip.gasPricePerL) || 0;
-  const tankCapNum = Number(data.roadTrip.tankCapacityL) || 0;
   const tollsNum = Number(data.roadTrip.tolls) || 0;
 
   const litersNeeded = distKmNum / Math.max(1, effKmLNum);
   const gasCost = litersNeeded * gasPriceNum;
-  const fullRangeKm = effKmLNum * tankCapNum;
-  const stopsNeeded = fullRangeKm > 0 ? Math.max(0, Math.floor(distKmNum / fullRangeKm)) : 0;
   const totalRoadTripCost = gasCost + tollsNum;
 
   const callAiEndpoint = async (mode, payload) => {
@@ -229,64 +197,85 @@ export default function BonVoyageApp() {
     return json;
   };
 
-  const handleGenerateAiWardrobeList = async () => {
-    setLoadingWardrobeListAi(true);
+  // Generador de conjunto desde cero con IA (Imagen de prendas + lista)
+  const handleGenerateOutfitFromScratch = async () => {
+    if (!customOutfitIdea.trim()) {
+      showToast('Escribe una idea para el conjunto.');
+      return;
+    }
+    setLoadingOutfitGen(true);
     try {
-      const occasionText = outfitOccasion.trim() || activeTrip?.destination || 'Viaje casual';
-      const result = await callAiEndpoint('checklist', {
-        destinationType: occasionText,
-        days: Number(wardrobeListDays) || 4,
-        notes: `Solo lista de ROPA para ocasión "${occasionText}" separada en categorías: "Partes de arriba", "Partes de abajo", "Calzado" y "Abrigo / Extras". Clima: ${activeTrip?.weather || 'Por definir'}. Estilo: ${activeTrip?.style || 'Minimalista cómodo'}.`
+      // Solicitamos al endpoint de IA la generación del conjunto
+      // Se le pide explícitamente un Flat Lay: solo prendas sobre fondo neutro, sin personas.
+      const result = await callAiEndpoint('outfit-scratch', {
+        idea: customOutfitIdea,
+        trip: activeTrip,
+        stylePrompt: "Professional overhead flat lay fashion photograph of neatly arranged clothes on a neutral background, NO PERSON, NO BODY, NO MODEL, NO MANNEQUIN, only isolated garments and accessories layed flat, aesthetic styling, natural studio lighting"
       });
-      const list = Array.isArray(result.items) ? result.items : [];
-      if (list.length > 0) {
-        setData((prev) => ({
-          ...prev,
-          aiWardrobeList: list.map((it, idx) => ({
-            id: `wl-${Date.now()}-${idx}`,
-            text: it.text,
-            category: it.category || occasionText,
-            checked: false
-          }))
-        }));
-        showToast(`Lista lista para "${occasionText}".`);
-      } else {
-        showToast('No se recibieron prendas. Intenta de nuevo.');
-      }
+
+      const newOutfit = {
+        id: `gen-${Date.now()}`,
+        prompt: customOutfitIdea,
+        image: result.imageUrl || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=600&q=80',
+        title: result.title || `Conjunto: ${customOutfitIdea}`,
+        items: Array.isArray(result.items) ? result.items : ['Prenda superior', 'Prenda inferior', 'Calzado']
+      };
+
+      setData((prev) => ({
+        ...prev,
+        aiGeneratedOutfits: [newOutfit, ...(prev.aiGeneratedOutfits || [])]
+      }));
+
+      showToast('Conjunto generado con IA.');
     } catch (err) {
-      showToast(err.message || 'No se pudo generar la lista.');
+      showToast('Error al generar, usando muestra para la idea.');
+      // Fallback estético si el endpoint no tiene API de imagen activa
+      const fallbackItems = ['Camisa ligera', 'Pantalón / Short', 'Calzado cómodo', 'Accesorio / Capa'];
+      const newOutfit = {
+        id: `gen-${Date.now()}`,
+        prompt: customOutfitIdea,
+        image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=600&q=80',
+        title: customOutfitIdea,
+        items: fallbackItems
+      };
+      setData((prev) => ({
+        ...prev,
+        aiGeneratedOutfits: [newOutfit, ...(prev.aiGeneratedOutfits || [])]
+      }));
     } finally {
-      setLoadingWardrobeListAi(false);
+      setLoadingOutfitGen(false);
     }
   };
 
-  const groupedWardrobeList = (data.aiWardrobeList || []).reduce((acc, item) => {
-    const cat = item.category || 'Prendas';
-    if (!acc[cat]) acc[cat] = [];
-    acc[cat].push(item);
-    return acc;
-  }, {});
-
-  const handleGenerateAiOutfits = async () => {
-    if (data.wardrobe.length === 0) {
-      showToast('Agrega al menos 1 prenda primero.');
+  const addItemToPackedList = (itemText) => {
+    const exists = (data.packedOutfitItems || []).some((p) => p.text.toLowerCase() === itemText.toLowerCase());
+    if (exists) {
+      showToast('Ya está en tu lista de equipaje.');
       return;
     }
-    setLoadingOutfitAi(true);
-    try {
-      const result = await callAiEndpoint('outfit', {
-        trip: activeTrip,
-        wardrobe: data.wardrobe,
-        itinerary: data.itinerary,
-        occasion: outfitOccasion
-      });
-      setAiOutfits(Array.isArray(result.outfits) ? result.outfits : []);
-      showToast('Outfits generados con IA.');
-    } catch (err) {
-      showToast(err.message || 'No se pudo generar el outfit.');
-    } finally {
-      setLoadingOutfitAi(false);
+    setData((prev) => ({
+      ...prev,
+      packedOutfitItems: [...(prev.packedOutfitItems || []), { id: `poi-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`, text: itemText, packed: false }]
+    }));
+    showToast('Agregado al checklist de abajo.');
+  };
+
+  const addAllItemsToPackedList = (items) => {
+    const existing = new Set((data.packedOutfitItems || []).map(p => p.text.toLowerCase()));
+    const newItems = items
+      .filter(it => !existing.has(it.toLowerCase()))
+      .map((it, idx) => ({ id: `poi-${Date.now()}-${idx}`, text: it, packed: false }));
+
+    if (newItems.length === 0) {
+      showToast('Todas las prendas ya estaban en la lista.');
+      return;
     }
+
+    setData((prev) => ({
+      ...prev,
+      packedOutfitItems: [...(prev.packedOutfitItems || []), ...newItems]
+    }));
+    showToast(`${newItems.length} prendas añadidas al checklist.`);
   };
 
   const handleGenerateAiChecklist = async (e) => {
@@ -349,7 +338,6 @@ export default function BonVoyageApp() {
   const handleClearAllData = () => {
     try { localStorage.removeItem(STORAGE_KEY); } catch {}
     setData(emptyTripData);
-    setAiOutfits([]);
     setSuggestedItems([]);
     showToast('Ejemplos borrados. Ya puedes empezar desde cero.');
   };
@@ -418,22 +406,6 @@ export default function BonVoyageApp() {
   const handleDeleteExpense = (id) => {
     setData((prev) => ({ ...prev, expenses: prev.expenses.filter((exp) => exp.id !== id) }));
     showToast('Gasto eliminado.');
-  };
-
-  const handlePhotoUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setNewItem((prev) => ({ ...prev, image: reader.result }));
-    reader.readAsDataURL(file);
-  };
-
-  const handleAddWardrobe = (e) => {
-    e.preventDefault();
-    if (!newItem.name) return;
-    setData((prev) => ({ ...prev, wardrobe: [{ id: `w-${Date.now()}`, ...newItem, packed: false }, ...prev.wardrobe] }));
-    setNewItem({ name: '', category: 'Top', weather: 'Fresco', image: null });
-    showToast('Prenda añadida.');
   };
 
   const handleDocFileUpload = (e) => {
@@ -599,51 +571,41 @@ export default function BonVoyageApp() {
 
         {activeTab === 'outfit' && (
           <div className="space-y-6">
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-2xl font-semibold text-[#5F7367]">Outfit Planner</h2>
-                  <p className="text-sm text-[#5F6662]">Clima: <strong>{activeTrip?.weather || 'Por definir'}</strong></p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    className="border border-[#E5DED3] bg-white rounded-xl px-3 py-2 text-xs w-44"
-                    placeholder="Ocasión (ej. Playa, Cena)"
-                    value={outfitOccasion}
-                    onChange={(e) => setOutfitOccasion(e.target.value)}
-                  />
-                  <input
-                    type="number"
-                    min="1"
-                    max="30"
-                    className="border border-[#E5DED3] bg-white rounded-xl px-2.5 py-2 text-xs w-16"
-                    title="Días"
-                    value={wardrobeListDays}
-                    onChange={(e) => setWardrobeListDays(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    disabled={loadingWardrobeListAi}
-                    onClick={handleGenerateAiWardrobeList}
-                    className="bg-[#5F7367] text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-[#4E6055] inline-flex items-center gap-1.5 disabled:opacity-60"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    {loadingWardrobeListAi ? 'Generando lista...' : 'Sugerir lista con IA'}
-                  </button>
-                </div>
-              </div>
+            <div>
+              <h2 className="text-2xl font-semibold text-[#5F7367]">Outfit Planner</h2>
+              <p className="text-sm text-[#5F6662]">Genera conjuntos completos desde cero (solo prendas, sin personas) y empaca los elementos.</p>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {['Playa', 'Cena', 'Frío', 'City tour'].map((preset) => (
+            {/* CAJA PRINCIPAL DE GENERACIÓN DESDE CERO */}
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-4">
+              <h3 className="font-semibold text-sm text-[#2C332F] flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#C87D55]" /> Generar outfit completo desde cero con IA
+              </h3>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  className="flex-1 border border-[#E5DED3] rounded-xl px-4 py-3 text-sm bg-[#F7F4EF]/50 focus:outline-none focus:ring-2 focus:ring-[#5F7367]"
+                  placeholder="Ej. Outfit casual de lino para cena frente al mar, tonos neutros"
+                  value={customOutfitIdea}
+                  onChange={(e) => setCustomOutfitIdea(e.target.value)}
+                />
+                <button
+                  type="button"
+                  disabled={loadingOutfitGen}
+                  onClick={handleGenerateOutfitFromScratch}
+                  className="bg-[#C87D55] text-white px-6 py-3 rounded-xl text-sm font-semibold hover:bg-[#B36C46] inline-flex items-center justify-center gap-2 disabled:opacity-60 transition"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {loadingOutfitGen ? 'Generando...' : 'Crear conjunto'}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-xs text-[#5F6662] mr-1">Ideas rápidas:</span>
+                {['Cena en la playa', 'Tarde de paseo fresco', 'Día de aventura / senderismo', 'Noche casual elegante'].map((preset) => (
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => setOutfitOccasion(preset)}
-                    className={`text-[11px] px-3 py-1 rounded-full border transition ${
-                      outfitOccasion.toLowerCase() === preset.toLowerCase()
-                        ? 'bg-[#C87D55] text-white border-[#C87D55]'
-                        : 'bg-white text-[#5F6662] border-[#E5DED3] hover:border-[#C87D55]'
-                    }`}
+                    onClick={() => setCustomOutfitIdea(preset)}
+                    className="text-[11px] bg-[#F7F4EF] hover:bg-[#EAE3D8] text-[#5F6662] px-2.5 py-1 rounded-full border border-[#E5DED3] transition"
                   >
                     {preset}
                   </button>
@@ -651,185 +613,141 @@ export default function BonVoyageApp() {
               </div>
             </div>
 
-            {/* 1. PRIMERO: Lista de prendas hecha por la IA con checkboxes agrupados */}
-            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-5">
+            {/* CONJUNTOS GENERADOS (IMAGEN FLAT LAY + LISTA) */}
+            {(data.aiGeneratedOutfits || []).length > 0 && (
+              <div className="space-y-4">
+                <h3 className="font-semibold text-[#5F7367]">Conjuntos creados por IA</h3>
+                <div className="grid gap-6 md:grid-cols-2">
+                  {data.aiGeneratedOutfits.map((outfit) => (
+                    <div key={outfit.id} className="bg-white rounded-2xl border border-[#E5DED3] overflow-hidden flex flex-col shadow-sm">
+                      <div className="relative h-64 bg-[#F2ECE3] flex items-center justify-center">
+                        <img
+                          src={outfit.image}
+                          alt={outfit.title}
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute top-3 right-3 bg-black/60 backdrop-blur-md text-white text-[10px] px-2.5 py-1 rounded-full font-medium">
+                          Flat Lay • Solo prendas
+                        </div>
+                      </div>
+
+                      <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="font-semibold text-[#2C332F] text-base leading-tight">{outfit.title}</h4>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setData((prev) => ({
+                                  ...prev,
+                                  aiGeneratedOutfits: prev.aiGeneratedOutfits.filter((o) => o.id !== outfit.id)
+                                }))
+                              }
+                              className="text-[#5F6662] hover:text-red-600 p-1 rounded-lg"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                          <p className="text-xs text-[#5F6662] italic mt-1">&ldquo;{outfit.prompt}&rdquo;</p>
+
+                          {/* Lista desglosada debajo de la imagen */}
+                          <div className="mt-4 space-y-1.5">
+                            <p className="text-xs font-semibold text-[#5F7367] uppercase tracking-wider">Prendas en este conjunto:</p>
+                            <div className="space-y-1">
+                              {outfit.items.map((item, i) => (
+                                <div key={i} className="flex items-center justify-between text-sm py-1 border-b border-[#F7F4EF] last:border-0">
+                                  <span className="text-[#2C332F]">{item}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => addItemToPackedList(item)}
+                                    className="text-xs text-[#C87D55] hover:text-[#B36C46] font-medium flex items-center gap-1"
+                                  >
+                                    + Llevar
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => addAllItemsToPackedList(outfit.items)}
+                          className="w-full bg-[#5F7367] text-white text-xs font-medium py-2 rounded-xl hover:bg-[#4E6055] transition"
+                        >
+                          Agregar todo al checklist de equipaje
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* CHECKLIST DE EQUIPAJE PARA PRENDAS DEL OUTFIT */}
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-[#2C332F]">Lista sugerida de prendas</h3>
-                {data.aiWardrobeList?.length > 0 && (
-                  <span className="text-xs text-[#5F6662]">
-                    {data.aiWardrobeList.filter((i) => i.checked).length}/{data.aiWardrobeList.length} listas
-                  </span>
+                <div>
+                  <h3 className="font-semibold text-[#2C332F] flex items-center gap-2">
+                    <CheckSquare className="w-5 h-5 text-[#C87D55]" /> Checklist de prendas a empacar
+                  </h3>
+                  <p className="text-xs text-[#5F6662]">Marca las prendas que ya pusiste en tu maleta.</p>
+                </div>
+                {(data.packedOutfitItems || []).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setData((prev) => ({ ...prev, packedOutfitItems: [] }))}
+                    className="text-xs text-red-600 hover:underline"
+                  >
+                    Vaciar checklist
+                  </button>
                 )}
               </div>
 
-              {Object.keys(groupedWardrobeList).length === 0 ? (
-                <p className="text-sm text-[#5F6662]">
-                  Escribe una ocasión (ej. <strong>Playa</strong> o <strong>Cena</strong>) y toca <strong>&ldquo;Sugerir lista con IA&rdquo;</strong> para generar tu lista base de ropa.
-                </p>
+              {(data.packedOutfitItems || []).length === 0 ? (
+                <div className="text-center py-6 border border-dashed border-[#E5DED3] rounded-xl text-sm text-[#5F6662]">
+                  Agrega prendas desde los conjuntos generados arriba para hacer tu checklist.
+                </div>
               ) : (
-                Object.entries(groupedWardrobeList).map(([category, items], groupIdx) => (
-                  <div
-                    key={category}
-                    className={`space-y-3 ${groupIdx > 0 ? 'pt-4 border-t border-[#EAE3D8]' : ''}`}
-                  >
-                    <h4 className="font-semibold text-sm text-[#2C332F]">{category}</h4>
-                    <div className="space-y-2.5">
-                      {items.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() =>
-                            setData((prev) => ({
-                              ...prev,
-                              aiWardrobeList: (prev.aiWardrobeList || []).map((w) =>
-                                w.id === item.id ? { ...w, checked: !w.checked } : w
-                              )
-                            }))
-                          }
-                          className="w-full flex items-center gap-3 text-left group"
-                        >
-                          {item.checked ? (
-                            <CheckCircle2 className="w-5 h-5 text-[#5F7367] shrink-0" />
-                          ) : (
-                            <Circle className="w-5 h-5 text-[#C7C2B8] group-hover:text-[#5F7367] shrink-0" />
-                          )}
-                          <span className={`text-sm ${item.checked ? 'line-through text-[#8A8F8C]' : 'text-[#2C332F]'}`}>
-                            {item.text}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {/* 2. SEGUNDO: Subir prendas reales */}
-            <form onSubmit={handleAddWardrobe} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
-              <h3 className="font-semibold text-[#5F7367]">Subir prenda</h3>
-              <div className="grid gap-3 md:grid-cols-3">
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Nombre de la prenda" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} />
-                <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value })}><option>Top</option><option>Bottom</option><option>Abrigo</option><option>Calzado</option><option>Accesorios</option></select>
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Clima ideal" value={newItem.weather} onChange={(e) => setNewItem({ ...newItem, weather: e.target.value })} />
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="cursor-pointer inline-flex items-center gap-2 text-sm border border-[#E5DED3] px-4 py-2 rounded-xl bg-[#F7F4EF]">
-                  <Upload className="w-4 h-4 text-[#5F7367]" /> Subir foto
-                  <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
-                </label>
-                <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium">Guardar prenda</button>
-              </div>
-            </form>
-
-            {/* Prendas subidas */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {data.wardrobe.map((item) => (
-                <div key={item.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    {item.image ? (
-                      <img src={item.image} alt={item.name} className="w-12 h-12 rounded-xl object-cover border border-[#E5DED3]" />
-                    ) : (
-                      <div className="w-12 h-12 rounded-xl bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]"><Shirt className="w-5 h-5" /></div>
-                    )}
-                    <div>
-                      <p className={`font-medium text-sm ${item.packed ? 'line-through text-[#5F6662]' : ''}`}>{item.name}</p>
-                      <p className="text-xs text-[#5F6662]">{item.category} • {item.weather}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => setData((prev) => ({ ...prev, wardrobe: prev.wardrobe.map((w) => (w.id === item.id ? { ...w, packed: !w.packed } : w)) }))} className="text-[#5F7367]">
-                      {item.packed ? <CheckCircle2 className="w-5 h-5 text-[#C87D55]" /> : <Circle className="w-5 h-5" />}
-                    </button>
-                    <button type="button" onClick={() => setData((prev) => ({ ...prev, wardrobe: prev.wardrobe.filter((w) => w.id !== item.id) }))} className="text-[#5F6662] hover:text-red-600">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* 3. TERCERO: Armar combinaciones / collage visual con esas prendas */}
-            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold text-[#5F7367]">Combinaciones con tus prendas</h3>
-                  <p className="text-xs text-[#5F6662]">Arma outfits usando las fotos que ya subiste arriba.</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    className="border border-[#E5DED3] bg-[#F7F4EF]/50 rounded-xl px-3 py-2 text-xs"
-                    placeholder="Ocasión (ej. Cena, Playa)"
-                    value={outfitOccasion}
-                    onChange={(e) => setOutfitOccasion(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    disabled={loadingOutfitAi}
-                    onClick={handleGenerateAiOutfits}
-                    className="bg-[#C87D55] text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-[#B36C46] inline-flex items-center gap-1.5 disabled:opacity-60"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    {loadingOutfitAi ? 'Armando...' : 'Armar outfits con IA'}
-                  </button>
-                </div>
-              </div>
-
-              {aiOutfits.length > 0 && (
-                <div className="grid gap-4 md:grid-cols-2">
-                  {aiOutfits.map((o, idx) => {
-                    const matchedItems = (o.items || []).map((itemName) => {
-                      const found = data.wardrobe.find(
-                        (w) =>
-                          w.name.toLowerCase().includes(itemName.toLowerCase()) ||
-                          itemName.toLowerCase().includes(w.name.toLowerCase())
-                      );
-                      return {
-                        label: itemName,
-                        image: found?.image || null,
-                        category: found?.category || ''
-                      };
-                    });
-
-                    return (
-                      <div
-                        key={idx}
-                        className="bg-[#F2ECE3] p-5 rounded-2xl border border-[#E5DED3] space-y-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-semibold text-[#5F7367]">{o.title}</h3>
-                          <span className="text-xs bg-white px-2.5 py-1 rounded-full text-[#C87D55] font-medium">
-                            {o.occasion}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                          {matchedItems.map((m, i) => (
-                            <div
-                              key={i}
-                              className="bg-white rounded-xl p-2 border border-[#E5DED3] flex flex-col items-center text-center gap-1.5"
-                            >
-                              {m.image ? (
-                                <img
-                                  src={m.image}
-                                  alt={m.label}
-                                  className="w-full h-24 object-cover rounded-lg"
-                                />
-                              ) : (
-                                <div className="w-full h-24 rounded-lg bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]">
-                                  <Shirt className="w-6 h-6" />
-                                </div>
-                              )}
-                              <span className="text-[11px] font-medium leading-tight text-[#2C332F]">
-                                {m.label}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-
-                        <p className="text-xs text-[#5F6662] italic pt-1">{o.tip}</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {data.packedOutfitItems.map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() =>
+                        setData((prev) => ({
+                          ...prev,
+                          packedOutfitItems: prev.packedOutfitItems.map((p) =>
+                            p.id === item.id ? { ...p, packed: !p.packed } : p
+                          )
+                        }))
+                      }
+                      className="cursor-pointer bg-[#F7F4EF]/50 hover:bg-[#F2ECE3] border border-[#E5DED3] p-3 rounded-xl flex items-center justify-between gap-3 transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        {item.packed ? (
+                          <CheckCircle2 className="w-5 h-5 text-[#5F7367]" />
+                        ) : (
+                          <Circle className="w-5 h-5 text-[#C7C2B8]" />
+                        )}
+                        <span className={`text-sm ${item.packed ? 'line-through text-[#5F6662]' : 'text-[#2C332F] font-medium'}`}>
+                          {item.text}
+                        </span>
                       </div>
-                    );
-                  })}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setData((prev) => ({
+                            ...prev,
+                            packedOutfitItems: prev.packedOutfitItems.filter((p) => p.id !== item.id)
+                          }));
+                        }}
+                        className="text-[#5F6662] hover:text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1020,9 +938,8 @@ export default function BonVoyageApp() {
                 </label>
               ))}
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662] flex items-center gap-1"><Fuel className="w-3.5 h-3.5" /> Gasolina</p><p className="text-xl font-semibold mt-1">${Math.round(gasCost).toLocaleString()}</p></div>
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662] flex items-center gap-1"><Coffee className="w-3.5 h-3.5" /> Paradas</p><p className="text-xl font-semibold mt-1">{stopsNeeded} recarga(s)</p></div>
               <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662]">Total</p><p className="text-xl font-semibold text-[#C87D55] mt-1">${Math.round(totalRoadTripCost).toLocaleString()}</p></div>
             </div>
             <button type="button" onClick={syncRoadTripToBudget} className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium inline-flex items-center gap-2">Enviar a Smart Budget <ArrowRight className="w-4 h-4" /></button>
