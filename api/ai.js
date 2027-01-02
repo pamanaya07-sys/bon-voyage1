@@ -34,6 +34,44 @@ export default async function handler(req, res) {
     return JSON.parse(rawText);
   };
 
+  const generateFlatLayImage = async (imgPrompt) => {
+    const imageModels = ['gemini-2.5-flash-image', 'gemini-3.1-flash-image-preview'];
+    let lastError = 'No se pudo generar imagen con IA';
+
+    for (const model of imageModels) {
+      const imgRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: imgPrompt }] }],
+            generationConfig: {
+              responseModalities: ['IMAGE']
+            }
+          })
+        }
+      );
+
+      const imgJson = await imgRes.json();
+      if (!imgRes.ok) {
+        lastError = imgJson?.error?.message || lastError;
+        continue;
+      }
+
+      const parts = imgJson?.candidates?.[0]?.content?.parts || [];
+      const inlinePart = parts.find((p) => p?.inlineData?.data || p?.inline_data?.data);
+      const inlineData = inlinePart?.inlineData || inlinePart?.inline_data;
+
+      if (inlineData?.data) {
+        const mime = inlineData.mimeType || inlineData.mime_type || 'image/png';
+        return `data:${mime};base64,${inlineData.data}`;
+      }
+    }
+
+    throw new Error(lastError);
+  };
+
   try {
     const { mode, payload } = req.body || {};
 
@@ -113,35 +151,12 @@ Incluye entre 10 y 16 elementos útiles, concretos y sin duplicados.`;
 
       const imgPrompt = `Overhead flat lay fashion photography of neatly arranged garments for "${idea}" (${items.join(', ')}) on a clean warm beige background. Strictly NO person, NO model, NO body, NO mannequin, NO face. Only isolated clothing and accessories.`;
 
-      const imgRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            instances: [{ prompt: imgPrompt }],
-            parameters: { sampleCount: 1, aspectRatio: '4:3' }
-          })
-        }
-      );
-
-      const imgJson = await imgRes.json();
-      if (!imgRes.ok) {
-        return res.status(imgRes.status).json({
-          error: imgJson?.error?.message || 'Error al generar imagen con IA'
-        });
-      }
-
-      const b64 = imgJson?.predictions?.[0]?.bytesBase64Encoded;
-      const mime = imgJson?.predictions?.[0]?.mimeType || 'image/png';
-      if (!b64) {
-        return res.status(502).json({ error: 'La IA no devolvió imagen' });
-      }
+      const imageUrl = await generateFlatLayImage(imgPrompt);
 
       return res.status(200).json({
         title,
         items,
-        imageUrl: `data:${mime};base64,${b64}`
+        imageUrl
       });
     }
 
