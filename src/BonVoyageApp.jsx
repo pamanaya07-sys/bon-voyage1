@@ -15,15 +15,16 @@ const emptyTripData = {
   expenses: [],
   wardrobe: [],
   roadTrip: {
-    distanceKm: 0,
+    distanceKm: '',
     efficiencyKmL: 12,
     gasPricePerL: 24.5,
     tankCapacityL: 45,
-    tolls: 0
+    tolls: ''
   },
   docs: [],
   reminders: [],
-  aiChecklist: []
+  aiChecklist: [],
+  aiWardrobeList: []
 };
 
 const initialTripData = {
@@ -86,6 +87,22 @@ const initialTripData = {
     { id: 'w-3', name: 'Rompevientos verde olivo', category: 'Abrigo', weather: 'Lluvia / Viento', packed: false, image: null },
     { id: 'w-4', name: 'Tenis blancos cómodos', category: 'Calzado', weather: 'Caminata', packed: true, image: null }
   ],
+  aiWardrobeList: [
+    { id: 'wl-1', text: '2 playeras blancas', category: 'Partes de arriba', checked: false },
+    { id: 'wl-2', text: '1 playera negra', category: 'Partes de arriba', checked: false },
+    { id: 'wl-3', text: '1 tank top negra', category: 'Partes de arriba', checked: false },
+    { id: 'wl-4', text: '1 camisa blanca de lino', category: 'Partes de arriba', checked: false },
+    { id: 'wl-5', text: '1 camisa negra', category: 'Partes de arriba', checked: false },
+    { id: 'wl-6', text: '1 camisa de rayas', category: 'Partes de arriba', checked: false },
+    { id: 'wl-7', text: '1 camisa café', category: 'Partes de arriba', checked: false },
+    { id: 'wl-8', text: '1 camisa de crochet o tejido abierto', category: 'Partes de arriba', checked: false },
+    { id: 'wl-9', text: 'Bermudas beige', category: 'Partes de abajo', checked: false },
+    { id: 'wl-10', text: 'Bermudas de mezclilla', category: 'Partes de abajo', checked: false },
+    { id: 'wl-11', text: 'Shorts negros', category: 'Partes de abajo', checked: false },
+    { id: 'wl-12', text: 'Pantalón de lino crudo', category: 'Partes de abajo', checked: false },
+    { id: 'wl-13', text: 'Pantalón negro', category: 'Partes de abajo', checked: false },
+    { id: 'wl-14', text: 'Pantalón verde olivo', category: 'Partes de abajo', checked: false }
+  ],
   roadTrip: {
     distanceKm: 280,
     efficiencyKmL: 13,
@@ -125,7 +142,12 @@ export default function BonVoyageApp() {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (!saved) return initialTripData;
       const parsed = JSON.parse(saved);
-      return { ...initialTripData, ...parsed, aiChecklist: parsed.aiChecklist || [] };
+      return {
+        ...initialTripData,
+        ...parsed,
+        aiChecklist: parsed.aiChecklist || [],
+        aiWardrobeList: parsed.aiWardrobeList || initialTripData.aiWardrobeList
+      };
     } catch {
       return initialTripData;
     }
@@ -138,6 +160,7 @@ export default function BonVoyageApp() {
   const [outfitOccasion, setOutfitOccasion] = useState('Paseo / Clima actual');
   const [aiOutfits, setAiOutfits] = useState([]);
   const [loadingOutfitAi, setLoadingOutfitAi] = useState(false);
+  const [loadingWardrobeListAi, setLoadingWardrobeListAi] = useState(false);
 
   // IA Checklist
   const [checklistPrompt, setChecklistPrompt] = useState('Playa');
@@ -182,11 +205,18 @@ export default function BonVoyageApp() {
     return 'En curso o finalizado';
   };
 
-  const litersNeeded = data.roadTrip.distanceKm / Math.max(1, data.roadTrip.efficiencyKmL);
-  const gasCost = litersNeeded * data.roadTrip.gasPricePerL;
-  const fullRangeKm = data.roadTrip.efficiencyKmL * data.roadTrip.tankCapacityL;
-  const stopsNeeded = Math.max(0, Math.floor(data.roadTrip.distanceKm / Math.max(1, fullRangeKm)));
-  const totalRoadTripCost = gasCost + Number(data.roadTrip.tolls || 0);
+  // Cálculos seguros de Road Trip aunque las cajas estén vacías
+  const distKmNum = Number(data.roadTrip.distanceKm) || 0;
+  const effKmLNum = Number(data.roadTrip.efficiencyKmL) || 0;
+  const gasPriceNum = Number(data.roadTrip.gasPricePerL) || 0;
+  const tankCapNum = Number(data.roadTrip.tankCapacityL) || 0;
+  const tollsNum = Number(data.roadTrip.tolls) || 0;
+
+  const litersNeeded = distKmNum / Math.max(1, effKmLNum);
+  const gasCost = litersNeeded * gasPriceNum;
+  const fullRangeKm = effKmLNum * tankCapNum;
+  const stopsNeeded = fullRangeKm > 0 ? Math.max(0, Math.floor(distKmNum / fullRangeKm)) : 0;
+  const totalRoadTripCost = gasCost + tollsNum;
 
   const callAiEndpoint = async (mode, payload) => {
     const res = await fetch('/api/ai', {
@@ -198,6 +228,43 @@ export default function BonVoyageApp() {
     if (!res.ok) throw new Error(json?.error || 'Error con IA');
     return json;
   };
+
+  const handleGenerateAiWardrobeList = async () => {
+    setLoadingWardrobeListAi(true);
+    try {
+      const result = await callAiEndpoint('checklist', {
+        destinationType: activeTrip?.destination || outfitOccasion || 'Viaje casual',
+        days: 4,
+        notes: `Solo lista de ROPA separada en categorías: "Partes de arriba", "Partes de abajo", "Calzado" y "Abrigo / Extras". Clima: ${activeTrip?.weather || 'Fresco / Templado'}. Estilo: ${activeTrip?.style || 'Minimalista cómodo'}.`
+      });
+      const list = Array.isArray(result.items) ? result.items : [];
+      if (list.length > 0) {
+        setData((prev) => ({
+          ...prev,
+          aiWardrobeList: list.map((it, idx) => ({
+            id: `wl-${Date.now()}-${idx}`,
+            text: it.text,
+            category: it.category || 'Sugerencias de ropa',
+            checked: false
+          }))
+        }));
+        showToast('Lista de prendas sugerida con IA.');
+      } else {
+        showToast('No se recibieron prendas. Intenta de nuevo.');
+      }
+    } catch (err) {
+      showToast(err.message || 'No se pudo generar la lista.');
+    } finally {
+      setLoadingWardrobeListAi(false);
+    }
+  };
+
+  const groupedWardrobeList = (data.aiWardrobeList || []).reduce((acc, item) => {
+    const cat = item.category || 'Prendas';
+    if (!acc[cat]) acc[cat] = [];
+    acc[cat].push(item);
+    return acc;
+  }, {});
 
   const handleGenerateAiOutfits = async () => {
     if (data.wardrobe.length === 0) {
@@ -399,7 +466,7 @@ export default function BonVoyageApp() {
     setData((prev) => ({
       ...prev,
       expenses: [{ id: `exp-rt-${Date.now()}`, title: 'Gasolina + Casetas (Road Trip)', amount: Math.round(totalRoadTripCost), category: 'Transporte', paidBy: payer }, ...prev.expenses],
-      reminders: [{ id: `rem-rt-${Date.now()}`, text: `Cargar gasolina para ${data.roadTrip.distanceKm} km`, category: 'Gasolina', done: false }, ...prev.reminders]
+      reminders: [{ id: `rem-rt-${Date.now()}`, text: `Cargar gasolina para ${distKmNum} km`, category: 'Gasolina', done: false }, ...prev.reminders]
     }));
     showToast('Enviado a Smart Budget y Reminders.');
   };
@@ -536,84 +603,88 @@ export default function BonVoyageApp() {
                 <h2 className="text-2xl font-semibold text-[#5F7367]">Outfit Planner</h2>
                 <p className="text-sm text-[#5F6662]">Clima: <strong>{activeTrip?.weather || 'Por definir'}</strong></p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  className="border border-[#E5DED3] bg-white rounded-xl px-3 py-2 text-xs"
-                  placeholder="Ocasión (ej. Cena, Playa)"
-                  value={outfitOccasion}
-                  onChange={(e) => setOutfitOccasion(e.target.value)}
-                />
-                <button
-                  type="button"
-                  disabled={loadingOutfitAi}
-                  onClick={handleGenerateAiOutfits}
-                  className="bg-[#C87D55] text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-[#B36C46] inline-flex items-center gap-1.5 disabled:opacity-60"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  {loadingOutfitAi ? 'Armando...' : 'Armar outfits con IA'}
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={loadingWardrobeListAi}
+                onClick={handleGenerateAiWardrobeList}
+                className="self-start sm:self-auto bg-[#5F7367] text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-[#4E6055] inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <Sparkles className="w-4 h-4" />
+                {loadingWardrobeListAi ? 'Generando lista...' : 'Sugerir lista con IA'}
+              </button>
             </div>
 
-            {aiOutfits.length > 0 && (
-              <div className="grid gap-4 md:grid-cols-2">
-                {aiOutfits.map((o, idx) => {
-                  const matchedItems = (o.items || []).map((itemName) => {
-                    const found = data.wardrobe.find(
-                      (w) =>
-                        w.name.toLowerCase().includes(itemName.toLowerCase()) ||
-                        itemName.toLowerCase().includes(w.name.toLowerCase())
-                    );
-                    return {
-                      label: itemName,
-                      image: found?.image || null,
-                      category: found?.category || ''
-                    };
-                  });
-
-                  return (
-                    <div
-                      key={idx}
-                      className="bg-[#F2ECE3] p-5 rounded-2xl border border-[#E5DED3] space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-semibold text-[#5F7367]">{o.title}</h3>
-                        <span className="text-xs bg-white px-2.5 py-1 rounded-full text-[#C87D55] font-medium">
-                          {o.occasion}
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {matchedItems.map((m, i) => (
-                          <div
-                            key={i}
-                            className="bg-white rounded-xl p-2 border border-[#E5DED3] flex flex-col items-center text-center gap-1.5"
-                          >
-                            {m.image ? (
-                              <img
-                                src={m.image}
-                                alt={m.label}
-                                className="w-full h-24 object-cover rounded-lg"
-                              />
-                            ) : (
-                              <div className="w-full h-24 rounded-lg bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]">
-                                <Shirt className="w-6 h-6" />
-                              </div>
-                            )}
-                            <span className="text-[11px] font-medium leading-tight text-[#2C332F]">
-                              {m.label}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <p className="text-xs text-[#5F6662] italic pt-1">{o.tip}</p>
-                    </div>
-                  );
-                })}
+            {/* 1. PRIMERO: Lista de prendas hecha por la IA con checkboxes agrupados */}
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold text-[#2C332F]">Lista sugerida de prendas</h3>
+                {data.aiWardrobeList?.length > 0 && (
+                  <span className="text-xs text-[#5F6662]">
+                    {data.aiWardrobeList.filter((i) => i.checked).length}/{data.aiWardrobeList.length} listas
+                  </span>
+                )}
               </div>
-            )}
 
+              {Object.keys(groupedWardrobeList).length === 0 ? (
+                <p className="text-sm text-[#5F6662]">
+                  Toca <strong>&ldquo;Sugerir lista con IA&rdquo;</strong> para generar tu lista base de ropa antes de subir tus fotos.
+                </p>
+              ) : (
+                Object.entries(groupedWardrobeList).map(([category, items], groupIdx) => (
+                  <div
+                    key={category}
+                    className={`space-y-3 ${groupIdx > 0 ? 'pt-4 border-t border-[#EAE3D8]' : ''}`}
+                  >
+                    <h4 className="font-semibold text-sm text-[#2C332F]">{category}</h4>
+                    <div className="space-y-2.5">
+                      {items.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            setData((prev) => ({
+                              ...prev,
+                              aiWardrobeList: (prev.aiWardrobeList || []).map((w) =>
+                                w.id === item.id ? { ...w, checked: !w.checked } : w
+                              )
+                            }))
+                          }
+                          className="w-full flex items-center gap-3 text-left group"
+                        >
+                          {item.checked ? (
+                            <CheckCircle2 className="w-5 h-5 text-[#5F7367] shrink-0" />
+                          ) : (
+                            <Circle className="w-5 h-5 text-[#C7C2B8] group-hover:text-[#5F7367] shrink-0" />
+                          )}
+                          <span className={`text-sm ${item.checked ? 'line-through text-[#8A8F8C]' : 'text-[#2C332F]'}`}>
+                            {item.text}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* 2. SEGUNDO: Subir prendas reales */}
+            <form onSubmit={handleAddWardrobe} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
+              <h3 className="font-semibold text-[#5F7367]">Subir prenda</h3>
+              <div className="grid gap-3 md:grid-cols-3">
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Nombre de la prenda" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} />
+                <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value })}><option>Top</option><option>Bottom</option><option>Abrigo</option><option>Calzado</option><option>Accesorios</option></select>
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Clima ideal" value={newItem.weather} onChange={(e) => setNewItem({ ...newItem, weather: e.target.value })} />
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="cursor-pointer inline-flex items-center gap-2 text-sm border border-[#E5DED3] px-4 py-2 rounded-xl bg-[#F7F4EF]">
+                  <Upload className="w-4 h-4 text-[#5F7367]" /> Subir foto
+                  <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
+                </label>
+                <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium">Guardar prenda</button>
+              </div>
+            </form>
+
+            {/* Prendas subidas */}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {data.wardrobe.map((item) => (
                 <div key={item.id} className="bg-white p-4 rounded-2xl border border-[#E5DED3] flex items-center justify-between gap-3">
@@ -640,21 +711,91 @@ export default function BonVoyageApp() {
               ))}
             </div>
 
-            <form onSubmit={handleAddWardrobe} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
-              <h3 className="font-semibold text-[#5F7367]">Subir prenda</h3>
-              <div className="grid gap-3 md:grid-cols-3">
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Nombre de la prenda" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} />
-                <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value })}><option>Top</option><option>Bottom</option><option>Abrigo</option><option>Calzado</option><option>Accesorios</option></select>
-                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Clima ideal" value={newItem.weather} onChange={(e) => setNewItem({ ...newItem, weather: e.target.value })} />
+            {/* 3. TERCERO: Armar combinaciones / collage visual con esas prendas */}
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold text-[#5F7367]">Combinaciones con tus prendas</h3>
+                  <p className="text-xs text-[#5F6662]">Arma outfits usando las fotos que ya subiste arriba.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    className="border border-[#E5DED3] bg-[#F7F4EF]/50 rounded-xl px-3 py-2 text-xs"
+                    placeholder="Ocasión (ej. Cena, Playa)"
+                    value={outfitOccasion}
+                    onChange={(e) => setOutfitOccasion(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    disabled={loadingOutfitAi}
+                    onClick={handleGenerateAiOutfits}
+                    className="bg-[#C87D55] text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-[#B36C46] inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    {loadingOutfitAi ? 'Armando...' : 'Armar outfits con IA'}
+                  </button>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="cursor-pointer inline-flex items-center gap-2 text-sm border border-[#E5DED3] px-4 py-2 rounded-xl bg-[#F7F4EF]">
-                  <Upload className="w-4 h-4 text-[#5F7367]" /> Subir foto
-                  <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
-                </label>
-                <button className="bg-[#5F7367] text-white px-5 py-2 rounded-xl text-sm font-medium">Guardar prenda</button>
-              </div>
-            </form>
+
+              {aiOutfits.length > 0 && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {aiOutfits.map((o, idx) => {
+                    const matchedItems = (o.items || []).map((itemName) => {
+                      const found = data.wardrobe.find(
+                        (w) =>
+                          w.name.toLowerCase().includes(itemName.toLowerCase()) ||
+                          itemName.toLowerCase().includes(w.name.toLowerCase())
+                      );
+                      return {
+                        label: itemName,
+                        image: found?.image || null,
+                        category: found?.category || ''
+                      };
+                    });
+
+                    return (
+                      <div
+                        key={idx}
+                        className="bg-[#F2ECE3] p-5 rounded-2xl border border-[#E5DED3] space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-semibold text-[#5F7367]">{o.title}</h3>
+                          <span className="text-xs bg-white px-2.5 py-1 rounded-full text-[#C87D55] font-medium">
+                            {o.occasion}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {matchedItems.map((m, i) => (
+                            <div
+                              key={i}
+                              className="bg-white rounded-xl p-2 border border-[#E5DED3] flex flex-col items-center text-center gap-1.5"
+                            >
+                              {m.image ? (
+                                <img
+                                  src={m.image}
+                                  alt={m.label}
+                                  className="w-full h-24 object-cover rounded-lg"
+                                />
+                              ) : (
+                                <div className="w-full h-24 rounded-lg bg-[#F7F4EF] flex items-center justify-center text-[#5F7367]">
+                                  <Shirt className="w-6 h-6" />
+                                </div>
+                              )}
+                              <span className="text-[11px] font-medium leading-tight text-[#2C332F]">
+                                {m.label}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <p className="text-xs text-[#5F6662] italic pt-1">{o.tip}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -823,7 +964,22 @@ export default function BonVoyageApp() {
               {Object.entries({ distanceKm: 'Distancia (km)', efficiencyKmL: 'Rendimiento (km/L)', gasPricePerL: 'Gasolina ($/L)', tankCapacityL: 'Tanque (L)', tolls: 'Casetas ($)' }).map(([key, label]) => (
                 <label key={key} className="text-sm space-y-1">
                   <span className="text-[#5F6662]">{label}</span>
-                  <input type="number" className="w-full border border-[#E5DED3] rounded-xl px-3 py-2 bg-[#F7F4EF]/50" value={data.roadTrip[key]} onChange={(e) => setData((prev) => ({ ...prev, roadTrip: { ...prev.roadTrip, [key]: Number(e.target.value) } }))} />
+                  <input
+                    type="number"
+                    placeholder="0"
+                    className="w-full border border-[#E5DED3] rounded-xl px-3 py-2 bg-[#F7F4EF]/50"
+                    value={data.roadTrip[key] === 0 ? '' : (data.roadTrip[key] ?? '')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setData((prev) => ({
+                        ...prev,
+                        roadTrip: {
+                          ...prev.roadTrip,
+                          [key]: val === '' ? '' : Number(val)
+                        }
+                      }));
+                    }}
+                  />
                 </label>
               ))}
             </div>
