@@ -157,7 +157,8 @@ export default function BonVoyageApp() {
   const [toast, setToast] = useState('');
 
   // IA Outfit Planner
-  const [outfitOccasion, setOutfitOccasion] = useState('Paseo / Clima actual');
+  const [outfitOccasion, setOutfitOccasion] = useState('Playa');
+  const [wardrobeListDays, setWardrobeListDays] = useState(4);
   const [aiOutfits, setAiOutfits] = useState([]);
   const [loadingOutfitAi, setLoadingOutfitAi] = useState(false);
   const [loadingWardrobeListAi, setLoadingWardrobeListAi] = useState(false);
@@ -205,7 +206,6 @@ export default function BonVoyageApp() {
     return 'En curso o finalizado';
   };
 
-  // Cálculos seguros de Road Trip aunque las cajas estén vacías
   const distKmNum = Number(data.roadTrip.distanceKm) || 0;
   const effKmLNum = Number(data.roadTrip.efficiencyKmL) || 0;
   const gasPriceNum = Number(data.roadTrip.gasPricePerL) || 0;
@@ -232,10 +232,11 @@ export default function BonVoyageApp() {
   const handleGenerateAiWardrobeList = async () => {
     setLoadingWardrobeListAi(true);
     try {
+      const occasionText = outfitOccasion.trim() || activeTrip?.destination || 'Viaje casual';
       const result = await callAiEndpoint('checklist', {
-        destinationType: activeTrip?.destination || outfitOccasion || 'Viaje casual',
-        days: 4,
-        notes: `Solo lista de ROPA separada en categorías: "Partes de arriba", "Partes de abajo", "Calzado" y "Abrigo / Extras". Clima: ${activeTrip?.weather || 'Fresco / Templado'}. Estilo: ${activeTrip?.style || 'Minimalista cómodo'}.`
+        destinationType: occasionText,
+        days: Number(wardrobeListDays) || 4,
+        notes: `Solo lista de ROPA para ocasión "${occasionText}" separada en categorías: "Partes de arriba", "Partes de abajo", "Calzado" y "Abrigo / Extras". Clima: ${activeTrip?.weather || 'Por definir'}. Estilo: ${activeTrip?.style || 'Minimalista cómodo'}.`
       });
       const list = Array.isArray(result.items) ? result.items : [];
       if (list.length > 0) {
@@ -244,11 +245,11 @@ export default function BonVoyageApp() {
           aiWardrobeList: list.map((it, idx) => ({
             id: `wl-${Date.now()}-${idx}`,
             text: it.text,
-            category: it.category || 'Sugerencias de ropa',
+            category: it.category || occasionText,
             checked: false
           }))
         }));
-        showToast('Lista de prendas sugerida con IA.');
+        showToast(`Lista lista para "${occasionText}".`);
       } else {
         showToast('No se recibieron prendas. Intenta de nuevo.');
       }
@@ -598,20 +599,56 @@ export default function BonVoyageApp() {
 
         {activeTab === 'outfit' && (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-2xl font-semibold text-[#5F7367]">Outfit Planner</h2>
-                <p className="text-sm text-[#5F6662]">Clima: <strong>{activeTrip?.weather || 'Por definir'}</strong></p>
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-semibold text-[#5F7367]">Outfit Planner</h2>
+                  <p className="text-sm text-[#5F6662]">Clima: <strong>{activeTrip?.weather || 'Por definir'}</strong></p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    className="border border-[#E5DED3] bg-white rounded-xl px-3 py-2 text-xs w-44"
+                    placeholder="Ocasión (ej. Playa, Cena)"
+                    value={outfitOccasion}
+                    onChange={(e) => setOutfitOccasion(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    max="30"
+                    className="border border-[#E5DED3] bg-white rounded-xl px-2.5 py-2 text-xs w-16"
+                    title="Días"
+                    value={wardrobeListDays}
+                    onChange={(e) => setWardrobeListDays(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    disabled={loadingWardrobeListAi}
+                    onClick={handleGenerateAiWardrobeList}
+                    className="bg-[#5F7367] text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-[#4E6055] inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    {loadingWardrobeListAi ? 'Generando lista...' : 'Sugerir lista con IA'}
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                disabled={loadingWardrobeListAi}
-                onClick={handleGenerateAiWardrobeList}
-                className="self-start sm:self-auto bg-[#5F7367] text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-[#4E6055] inline-flex items-center gap-1.5 disabled:opacity-60"
-              >
-                <Sparkles className="w-4 h-4" />
-                {loadingWardrobeListAi ? 'Generando lista...' : 'Sugerir lista con IA'}
-              </button>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {['Playa', 'Cena', 'Frío', 'City tour'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setOutfitOccasion(preset)}
+                    className={`text-[11px] px-3 py-1 rounded-full border transition ${
+                      outfitOccasion.toLowerCase() === preset.toLowerCase()
+                        ? 'bg-[#C87D55] text-white border-[#C87D55]'
+                        : 'bg-white text-[#5F6662] border-[#E5DED3] hover:border-[#C87D55]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* 1. PRIMERO: Lista de prendas hecha por la IA con checkboxes agrupados */}
@@ -627,7 +664,7 @@ export default function BonVoyageApp() {
 
               {Object.keys(groupedWardrobeList).length === 0 ? (
                 <p className="text-sm text-[#5F6662]">
-                  Toca <strong>&ldquo;Sugerir lista con IA&rdquo;</strong> para generar tu lista base de ropa antes de subir tus fotos.
+                  Escribe una ocasión (ej. <strong>Playa</strong> o <strong>Cena</strong>) y toca <strong>&ldquo;Sugerir lista con IA&rdquo;</strong> para generar tu lista base de ropa.
                 </p>
               ) : (
                 Object.entries(groupedWardrobeList).map(([category, items], groupIdx) => (
