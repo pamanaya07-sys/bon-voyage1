@@ -3,7 +3,7 @@ import {
   Compass, Calendar, Shirt, Wallet, Car,
   FileText, Bell, Plus, Trash2, CheckCircle2, Circle,
   MapPin, Users, Sparkles, Upload,
-  Fuel, ArrowRight, ListChecks, ImageIcon, CheckSquare
+  Fuel, ArrowRight, ListChecks, CheckSquare, Navigation
 } from 'lucide-react';
 
 const STORAGE_KEY = 'bon_voyage_data_v1';
@@ -24,8 +24,8 @@ const emptyTripData = {
   docs: [],
   reminders: [],
   aiChecklist: [],
-  aiGeneratedOutfits: [], // Aquí guardamos los conjuntos generados con imagen desde cero
-  packedOutfitItems: []   // Checklist de prendas que ya se llevan de esos outfits
+  aiGeneratedOutfits: [],
+  packedOutfitItems: []
 };
 
 const initialTripData = {
@@ -49,7 +49,7 @@ const initialTripData = {
       day: 'Día 1',
       time: '11:00',
       title: 'Check-in en cabaña y caminata por el centro',
-      location: 'Centro Histórico',
+      location: 'Centro Histórico, Valle de Bravo',
       type: 'Turismo',
       cost: 0,
       outdoor: true,
@@ -60,7 +60,7 @@ const initialTripData = {
       day: 'Día 1',
       time: '14:30',
       title: 'Comida frente al lago',
-      location: 'Embarcadero',
+      location: 'Embarcadero, Valle de Bravo',
       type: 'Restaurante',
       cost: 1600,
       outdoor: true,
@@ -75,7 +75,7 @@ const initialTripData = {
     {
       id: 'gen-1',
       prompt: 'Outfit casual para tarde fresca en pueblo mágico',
-      image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=600&q=80', // Ejemplo visual inicial
+      image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=600&q=80',
       title: 'Conjunto Casual Tarde Fresca',
       items: ['Chamarra de pana café', 'Suéter tejido crema', 'Pantalón de mezclilla azul recto', 'Tenis blancos casuales', 'Lentes de sol']
     }
@@ -134,6 +134,11 @@ export default function BonVoyageApp() {
   const [customOutfitIdea, setCustomOutfitIdea] = useState('Conjunto para cena en la playa estilo casual elegante');
   const [loadingOutfitGen, setLoadingOutfitGen] = useState(false);
 
+  // Road Trip: coche con IA + destino del itinerario
+  const [carQuery, setCarQuery] = useState('');
+  const [loadingCarAi, setLoadingCarAi] = useState(false);
+  const [selectedRouteDest, setSelectedRouteDest] = useState('');
+
   // IA Checklist
   const [checklistPrompt, setChecklistPrompt] = useState('Playa');
   const [checklistDays, setChecklistDays] = useState(3);
@@ -148,7 +153,6 @@ export default function BonVoyageApp() {
   const [newExp, setNewExp] = useState({ title: '', amount: '', category: 'Comida', paidBy: 'Ana' });
   const [newDoc, setNewDoc] = useState({ name: '', category: 'Reservación', notes: '', fileData: null, fileName: '' });
   const [newRem, setNewRem] = useState({ text: '', category: 'Pendiente' });
-  const [newItem, setNewItem] = useState({ name: '', category: 'Top', weather: 'Fresco', image: null });
 
   useEffect(() => {
     try {
@@ -177,6 +181,7 @@ export default function BonVoyageApp() {
     return 'En curso o finalizado';
   };
 
+  // Cálculos Road Trip
   const distKmNum = Number(data.roadTrip.distanceKm) || 0;
   const effKmLNum = Number(data.roadTrip.efficiencyKmL) || 0;
   const gasPriceNum = Number(data.roadTrip.gasPricePerL) || 0;
@@ -185,6 +190,20 @@ export default function BonVoyageApp() {
   const litersNeeded = distKmNum / Math.max(1, effKmLNum);
   const gasCost = litersNeeded * gasPriceNum;
   const totalRoadTripCost = gasCost + tollsNum;
+
+  // Ubicaciones del itinerario para Google Maps
+  const itineraryLocations = Array.from(
+    new Set(
+      [
+        ...data.itinerary.map((a) => (a.location || '').trim()),
+        (activeTrip?.destination || '').trim()
+      ].filter(Boolean)
+    )
+  );
+  const routeTarget = selectedRouteDest || itineraryLocations[0] || '';
+  const mapsUrl = routeTarget
+    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(routeTarget)}`
+    : 'https://www.google.com/maps';
 
   const callAiEndpoint = async (mode, payload) => {
     const res = await fetch('/api/ai', {
@@ -197,6 +216,31 @@ export default function BonVoyageApp() {
     return json;
   };
 
+  // Autocompletar datos del coche con IA
+  const handleFillCarWithAi = async () => {
+    if (!carQuery.trim()) {
+      showToast('Escribe el modelo y año de tu coche.');
+      return;
+    }
+    setLoadingCarAi(true);
+    try {
+      const result = await callAiEndpoint('car', { model: carQuery.trim() });
+      setData((prev) => ({
+        ...prev,
+        roadTrip: {
+          ...prev.roadTrip,
+          efficiencyKmL: Number(result.efficiencyKmL) || prev.roadTrip.efficiencyKmL || 13,
+          tankCapacityL: Number(result.tankCapacityL) || prev.roadTrip.tankCapacityL || 45
+        }
+      }));
+      showToast('Datos del coche cargados (puedes ajustarlos si hace falta).');
+    } catch {
+      showToast('No se pudo consultar la IA; ajusta km/L a mano.');
+    } finally {
+      setLoadingCarAi(false);
+    }
+  };
+
   // Generador de conjunto desde cero con IA (Imagen de prendas + lista)
   const handleGenerateOutfitFromScratch = async () => {
     if (!customOutfitIdea.trim()) {
@@ -205,12 +249,10 @@ export default function BonVoyageApp() {
     }
     setLoadingOutfitGen(true);
     try {
-      // Solicitamos al endpoint de IA la generación del conjunto
-      // Se le pide explícitamente un Flat Lay: solo prendas sobre fondo neutro, sin personas.
       const result = await callAiEndpoint('outfit-scratch', {
         idea: customOutfitIdea,
         trip: activeTrip,
-        stylePrompt: "Professional overhead flat lay fashion photograph of neatly arranged clothes on a neutral background, NO PERSON, NO BODY, NO MODEL, NO MANNEQUIN, only isolated garments and accessories layed flat, aesthetic styling, natural studio lighting"
+        stylePrompt: 'Professional overhead flat lay fashion photograph of neatly arranged clothes on a neutral background, NO PERSON, NO BODY, NO MODEL, NO MANNEQUIN, only isolated garments and accessories layed flat, aesthetic styling, natural studio lighting'
       });
 
       const newOutfit = {
@@ -227,9 +269,8 @@ export default function BonVoyageApp() {
       }));
 
       showToast('Conjunto generado con IA.');
-    } catch (err) {
+    } catch {
       showToast('Error al generar, usando muestra para la idea.');
-      // Fallback estético si el endpoint no tiene API de imagen activa
       const fallbackItems = ['Camisa ligera', 'Pantalón / Short', 'Calzado cómodo', 'Accesorio / Capa'];
       const newOutfit = {
         id: `gen-${Date.now()}`,
@@ -261,9 +302,9 @@ export default function BonVoyageApp() {
   };
 
   const addAllItemsToPackedList = (items) => {
-    const existing = new Set((data.packedOutfitItems || []).map(p => p.text.toLowerCase()));
+    const existing = new Set((data.packedOutfitItems || []).map((p) => p.text.toLowerCase()));
     const newItems = items
-      .filter(it => !existing.has(it.toLowerCase()))
+      .filter((it) => !existing.has(it.toLowerCase()))
       .map((it, idx) => ({ id: `poi-${Date.now()}-${idx}`, text: it, packed: false }));
 
     if (newItems.length === 0) {
@@ -388,7 +429,7 @@ export default function BonVoyageApp() {
       reminders: [{ id: `rem-${Date.now()}`, text: `Actividad: ${act.title} (${act.day} ${act.time})`, category: 'Actividad', done: false }, ...prev.reminders]
     }));
     setNewAct({ day: 'Día 1', time: '12:00', title: '', location: '', type: 'Turismo', cost: '', outdoor: true });
-    showToast('Actividad añadida.');
+    showToast('Actividad añadida (ubicación lista en Road Trip).');
   };
 
   const handleAddExpense = (e) => {
@@ -436,10 +477,28 @@ export default function BonVoyageApp() {
 
   const syncRoadTripToBudget = () => {
     const payer = activeTrip?.companions?.[0] || 'Yo';
+    const destLabel = routeTarget ? ` → ${routeTarget}` : '';
     setData((prev) => ({
       ...prev,
-      expenses: [{ id: `exp-rt-${Date.now()}`, title: 'Gasolina + Casetas (Road Trip)', amount: Math.round(totalRoadTripCost), category: 'Transporte', paidBy: payer }, ...prev.expenses],
-      reminders: [{ id: `rem-rt-${Date.now()}`, text: `Cargar gasolina para ${distKmNum} km`, category: 'Gasolina', done: false }, ...prev.reminders]
+      expenses: [
+        {
+          id: `exp-rt-${Date.now()}`,
+          title: `Gasolina + Casetas${destLabel}`,
+          amount: Math.round(totalRoadTripCost),
+          category: 'Transporte',
+          paidBy: payer
+        },
+        ...prev.expenses
+      ],
+      reminders: [
+        {
+          id: `rem-rt-${Date.now()}`,
+          text: `Cargar gasolina (${Math.round(litersNeeded)} L aprox.) para ${distKmNum} km${destLabel}`,
+          category: 'Gasolina',
+          done: false
+        },
+        ...prev.reminders
+      ]
     }));
     showToast('Enviado a Smart Budget y Reminders.');
   };
@@ -548,7 +607,9 @@ export default function BonVoyageApp() {
                   <div>
                     <div className="text-xs text-[#C87D55] font-medium">{act.day} • {act.time} • {act.type}</div>
                     <h3 className="font-semibold mt-1">{act.title}</h3>
-                    <p className="text-xs text-[#5F6662]">{act.location} • {act.outfitTag}</p>
+                    <p className="text-xs text-[#5F6662] flex items-center gap-1 mt-0.5">
+                      <MapPin className="w-3 h-3" /> {act.location || 'Sin ubicación'} • {act.outfitTag}
+                    </p>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-semibold text-[#5F7367]">${act.cost.toLocaleString()}</span>
@@ -563,7 +624,7 @@ export default function BonVoyageApp() {
               <select className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" value={newAct.type} onChange={(e) => setNewAct({ ...newAct, type: e.target.value })}><option>Turismo</option><option>Restaurante</option><option>Actividad</option></select>
               <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Actividad" value={newAct.title} onChange={(e) => setNewAct({ ...newAct, title: e.target.value })} />
               <input type="number" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Costo ($)" value={newAct.cost} onChange={(e) => setNewAct({ ...newAct, cost: e.target.value })} />
-              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Ubicación" value={newAct.location} onChange={(e) => setNewAct({ ...newAct, location: e.target.value })} />
+              <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50 md:col-span-2" placeholder="Ubicación (se usará en Road Trip y Maps)" value={newAct.location} onChange={(e) => setNewAct({ ...newAct, location: e.target.value })} />
               <button className="bg-[#5F7367] text-white px-5 py-2.5 rounded-xl text-sm font-medium">Agregar</button>
             </form>
           </div>
@@ -576,7 +637,6 @@ export default function BonVoyageApp() {
               <p className="text-sm text-[#5F6662]">Genera conjuntos completos desde cero (solo prendas, sin personas) y empaca los elementos.</p>
             </div>
 
-            {/* CAJA PRINCIPAL DE GENERACIÓN DESDE CERO */}
             <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-4">
               <h3 className="font-semibold text-sm text-[#2C332F] flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#C87D55]" /> Generar outfit completo desde cero con IA
@@ -613,7 +673,6 @@ export default function BonVoyageApp() {
               </div>
             </div>
 
-            {/* CONJUNTOS GENERADOS (IMAGEN FLAT LAY + LISTA) */}
             {(data.aiGeneratedOutfits || []).length > 0 && (
               <div className="space-y-4">
                 <h3 className="font-semibold text-[#5F7367]">Conjuntos creados por IA</h3>
@@ -621,11 +680,7 @@ export default function BonVoyageApp() {
                   {data.aiGeneratedOutfits.map((outfit) => (
                     <div key={outfit.id} className="bg-white rounded-2xl border border-[#E5DED3] overflow-hidden flex flex-col shadow-sm">
                       <div className="relative h-64 bg-[#F2ECE3] flex items-center justify-center">
-                        <img
-                          src={outfit.image}
-                          alt={outfit.title}
-                          className="w-full h-full object-cover"
-                        />
+                        <img src={outfit.image} alt={outfit.title} className="w-full h-full object-cover" />
                         <div className="absolute top-3 right-3 bg-black/60 backdrop-blur-md text-white text-[10px] px-2.5 py-1 rounded-full font-medium">
                           Flat Lay • Solo prendas
                         </div>
@@ -650,7 +705,6 @@ export default function BonVoyageApp() {
                           </div>
                           <p className="text-xs text-[#5F6662] italic mt-1">&ldquo;{outfit.prompt}&rdquo;</p>
 
-                          {/* Lista desglosada debajo de la imagen */}
                           <div className="mt-4 space-y-1.5">
                             <p className="text-xs font-semibold text-[#5F7367] uppercase tracking-wider">Prendas en este conjunto:</p>
                             <div className="space-y-1">
@@ -684,7 +738,6 @@ export default function BonVoyageApp() {
               </div>
             )}
 
-            {/* CHECKLIST DE EQUIPAJE PARA PRENDAS DEL OUTFIT */}
             <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -724,11 +777,7 @@ export default function BonVoyageApp() {
                       className="cursor-pointer bg-[#F7F4EF]/50 hover:bg-[#F2ECE3] border border-[#E5DED3] p-3 rounded-xl flex items-center justify-between gap-3 transition"
                     >
                       <div className="flex items-center gap-3">
-                        {item.packed ? (
-                          <CheckCircle2 className="w-5 h-5 text-[#5F7367]" />
-                        ) : (
-                          <Circle className="w-5 h-5 text-[#C7C2B8]" />
-                        )}
+                        {item.packed ? <CheckCircle2 className="w-5 h-5 text-[#5F7367]" /> : <Circle className="w-5 h-5 text-[#C7C2B8]" />}
                         <span className={`text-sm ${item.packed ? 'line-through text-[#5F6662]' : 'text-[#2C332F] font-medium'}`}>
                           {item.text}
                         </span>
@@ -763,32 +812,11 @@ export default function BonVoyageApp() {
 
             <form onSubmit={handleGenerateAiChecklist} className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
               <div className="grid gap-3 md:grid-cols-3">
-                <input
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  placeholder="Tipo de viaje (ej. Playa, Nieve, Ciudad)"
-                  value={checklistPrompt}
-                  onChange={(e) => setChecklistPrompt(e.target.value)}
-                />
-                <input
-                  type="number"
-                  min="1"
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  placeholder="Días"
-                  value={checklistDays}
-                  onChange={(e) => setChecklistDays(e.target.value)}
-                />
-                <input
-                  className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  placeholder="Notas (ej. con bebé, sin documentar)"
-                  value={checklistNotes}
-                  onChange={(e) => setChecklistNotes(e.target.value)}
-                />
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Tipo de viaje (ej. Playa, Nieve, Ciudad)" value={checklistPrompt} onChange={(e) => setChecklistPrompt(e.target.value)} />
+                <input type="number" min="1" className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Días" value={checklistDays} onChange={(e) => setChecklistDays(e.target.value)} />
+                <input className="border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Notas (ej. con bebé, sin documentar)" value={checklistNotes} onChange={(e) => setChecklistNotes(e.target.value)} />
               </div>
-              <button
-                type="submit"
-                disabled={loadingChecklistAi}
-                className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#B36C46] inline-flex items-center gap-2 disabled:opacity-60"
-              >
+              <button type="submit" disabled={loadingChecklistAi} className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#B36C46] inline-flex items-center gap-2 disabled:opacity-60">
                 <Sparkles className="w-4 h-4" />
                 {loadingChecklistAi ? 'Generando...' : 'Generar checklist con IA'}
               </button>
@@ -798,20 +826,13 @@ export default function BonVoyageApp() {
               <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-semibold text-[#5F7367]">Sugerencias de la IA</h3>
-                  <button type="button" onClick={addAllSuggestedToChecklist} className="text-xs bg-[#5F7367] text-white px-3 py-1.5 rounded-lg">
-                    Agregar todo
-                  </button>
+                  <button type="button" onClick={addAllSuggestedToChecklist} className="text-xs bg-[#5F7367] text-white px-3 py-1.5 rounded-lg">Agregar todo</button>
                 </div>
                 <div className="space-y-2">
                   {suggestedItems.map((sug) => (
                     <div key={sug.id} className="flex items-center justify-between gap-3 py-1.5 border-b border-[#F2ECE3] last:border-none">
                       <span className="text-sm">{sug.text} <span className="text-xs text-[#5F6662]">({sug.category})</span></span>
-                      <button
-                        type="button"
-                        disabled={sug.added}
-                        onClick={() => addSuggestedToChecklist(sug)}
-                        className={`text-xs px-3 py-1 rounded-lg font-medium ${sug.added ? 'bg-[#EAE3D8] text-[#5F6662]' : 'bg-[#C87D55] text-white'}`}
-                      >
+                      <button type="button" disabled={sug.added} onClick={() => addSuggestedToChecklist(sug)} className={`text-xs px-3 py-1 rounded-lg font-medium ${sug.added ? 'bg-[#EAE3D8] text-[#5F6662]' : 'bg-[#C87D55] text-white'}`}>
                         {sug.added ? 'Agregado' : '+ Agregar'}
                       </button>
                     </div>
@@ -824,19 +845,12 @@ export default function BonVoyageApp() {
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-[#5F7367]">Mi checklist ({data.aiChecklist.filter((c) => c.checked).length}/{data.aiChecklist.length})</h3>
                 {data.aiChecklist.length > 0 && (
-                  <button type="button" onClick={() => setData((prev) => ({ ...prev, aiChecklist: [] }))} className="text-xs text-[#5F6662] hover:text-red-600">
-                    Limpiar lista
-                  </button>
+                  <button type="button" onClick={() => setData((prev) => ({ ...prev, aiChecklist: [] }))} className="text-xs text-[#5F6662] hover:text-red-600">Limpiar lista</button>
                 )}
               </div>
 
               <div className="flex gap-2">
-                <input
-                  className="flex-1 border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50"
-                  placeholder="Agregar algo manual..."
-                  value={manualCheckItem}
-                  onChange={(e) => setManualCheckItem(e.target.value)}
-                />
+                <input className="flex-1 border border-[#E5DED3] rounded-xl px-3 py-2 text-sm bg-[#F7F4EF]/50" placeholder="Agregar algo manual..." value={manualCheckItem} onChange={(e) => setManualCheckItem(e.target.value)} />
                 <button
                   type="button"
                   onClick={() => {
@@ -867,14 +881,7 @@ export default function BonVoyageApp() {
                         <p className="text-xs text-[#5F6662]">{item.category}</p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setData((prev) => ({ ...prev, aiChecklist: prev.aiChecklist.filter((c) => c.id !== item.id) }));
-                      }}
-                      className="text-[#5F6662] hover:text-red-600"
-                    >
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setData((prev) => ({ ...prev, aiChecklist: prev.aiChecklist.filter((c) => c.id !== item.id) })); }} className="text-[#5F6662] hover:text-red-600">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
@@ -914,9 +921,74 @@ export default function BonVoyageApp() {
 
         {activeTab === 'roadtrip' && (
           <div className="space-y-6">
-            <div><h2 className="text-2xl font-semibold text-[#5F7367]">Road Trip</h2></div>
+            <div>
+              <h2 className="text-2xl font-semibold text-[#5F7367]">Road Trip</h2>
+              <p className="text-sm text-[#5F6662]">Elige una ubicación de tu itinerario, autocompleta tu coche con IA y abre la ruta en Google Maps.</p>
+            </div>
+
+            {/* Destino desde Itinerary + Iniciar en Maps */}
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
+              <h3 className="font-semibold text-sm text-[#2C332F] flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-[#C87D55]" /> Destino desde tu itinerario
+              </h3>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <select
+                  className="flex-1 border border-[#E5DED3] rounded-xl px-3 py-2.5 text-sm bg-[#F7F4EF]/50"
+                  value={routeTarget}
+                  onChange={(e) => setSelectedRouteDest(e.target.value)}
+                >
+                  {itineraryLocations.length === 0 ? (
+                    <option value="">Agrega ubicaciones en Itinerary</option>
+                  ) : (
+                    itineraryLocations.map((loc) => (
+                      <option key={loc} value={loc}>{loc}</option>
+                    ))
+                  )}
+                </select>
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="bg-[#5F7367] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#4E6055] inline-flex items-center justify-center gap-2"
+                >
+                  <Navigation className="w-4 h-4" /> Iniciar en Maps
+                </a>
+              </div>
+            </div>
+
+            {/* Datos del coche con IA */}
+            <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] space-y-3">
+              <h3 className="font-semibold text-sm text-[#2C332F] flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#C87D55]" /> Datos de tu coche con IA
+              </h3>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  className="flex-1 border border-[#E5DED3] rounded-xl px-3 py-2.5 text-sm bg-[#F7F4EF]/50"
+                  placeholder="Ej. Mazda 3 2021, Nissan Versa 2019..."
+                  value={carQuery}
+                  onChange={(e) => setCarQuery(e.target.value)}
+                />
+                <button
+                  type="button"
+                  disabled={loadingCarAi}
+                  onClick={handleFillCarWithAi}
+                  className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#B36C46] inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {loadingCarAi ? 'Buscando...' : 'Autocompletar coche'}
+                </button>
+              </div>
+            </div>
+
+            {/* Parámetros editables */}
             <div className="bg-white p-5 rounded-2xl border border-[#E5DED3] grid gap-4 md:grid-cols-2">
-              {Object.entries({ distanceKm: 'Distancia (km)', efficiencyKmL: 'Rendimiento (km/L)', gasPricePerL: 'Gasolina ($/L)', tankCapacityL: 'Tanque (L)', tolls: 'Casetas ($)' }).map(([key, label]) => (
+              {Object.entries({
+                distanceKm: 'Distancia (km)',
+                efficiencyKmL: 'Rendimiento (km/L)',
+                gasPricePerL: 'Gasolina ($/L)',
+                tankCapacityL: 'Tanque (L)',
+                tolls: 'Casetas ($)'
+              }).map(([key, label]) => (
                 <label key={key} className="text-sm space-y-1">
                   <span className="text-[#5F6662]">{label}</span>
                   <input
@@ -938,11 +1010,25 @@ export default function BonVoyageApp() {
                 </label>
               ))}
             </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662] flex items-center gap-1"><Fuel className="w-3.5 h-3.5" /> Gasolina</p><p className="text-xl font-semibold mt-1">${Math.round(gasCost).toLocaleString()}</p></div>
-              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]"><p className="text-xs text-[#5F6662]">Total</p><p className="text-xl font-semibold text-[#C87D55] mt-1">${Math.round(totalRoadTripCost).toLocaleString()}</p></div>
+              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]">
+                <p className="text-xs text-[#5F6662] flex items-center gap-1"><Fuel className="w-3.5 h-3.5" /> Gasolina ({Math.round(litersNeeded)} L aprox.)</p>
+                <p className="text-xl font-semibold mt-1">${Math.round(gasCost).toLocaleString()}</p>
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-[#E5DED3]">
+                <p className="text-xs text-[#5F6662]">Total (Gasolina + Casetas)</p>
+                <p className="text-xl font-semibold text-[#C87D55] mt-1">${Math.round(totalRoadTripCost).toLocaleString()}</p>
+              </div>
             </div>
-            <button type="button" onClick={syncRoadTripToBudget} className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium inline-flex items-center gap-2">Enviar a Smart Budget <ArrowRight className="w-4 h-4" /></button>
+
+            <button
+              type="button"
+              onClick={syncRoadTripToBudget}
+              className="bg-[#C87D55] text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-[#B36C46] inline-flex items-center gap-2"
+            >
+              Enviar a Smart Budget <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
         )}
 
