@@ -8,15 +8,38 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Falta GEMINI_API_KEY en Vercel' });
   }
 
+  const callGeminiJson = async (prompt, extraParts = [], temperature = 0.5) => {
+    const parts = [{ text: prompt }, ...extraParts];
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature
+          }
+        })
+      }
+    );
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.error?.message || 'Error consultando Gemini');
+    }
+
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+    return JSON.parse(rawText);
+  };
+
   try {
     const { mode, payload } = req.body || {};
 
-    let prompt = '';
-    const parts = [];
-
     if (mode === 'outfit') {
       const { trip, wardrobe = [], itinerary = [], occasion = 'General' } = payload || {};
-      prompt = `Eres un estilista minimalista para viajes. Con estas prendas disponibles, el viaje y el itinerario, arma 2 o 3 outfits completos.
+      const prompt = `Eres un estilista minimalista para viajes. Con estas prendas disponibles, el viaje y el itinerario, arma 2 o 3 outfits completos.
 Viaje: ${JSON.stringify(trip)}
 Ocasión: ${occasion}
 Itinerario: ${JSON.stringify(itinerary.slice(0, 8))}
@@ -36,7 +59,7 @@ Responde SOLO en JSON válido con esta estructura exacta:
   ]
 }`;
 
-      // Si hay fotos en dataURL (base64), adjuntamos hasta 4 para apoyo visual
+      const parts = [];
       const images = wardrobe
         .filter((w) => typeof w.image === 'string' && w.image.startsWith('data:image/'))
         .slice(0, 4);
@@ -48,9 +71,14 @@ Responde SOLO en JSON válido con esta estructura exacta:
           parts.push({ inlineData: { mimeType, data: base64Data } });
         }
       }
-    } else if (mode === 'checklist') {
+
+      const parsed = await callGeminiJson(prompt, parts, 0.5);
+      return res.status(200).json(parsed);
+    }
+
+    if (mode === 'checklist') {
       const { destinationType = 'Playa', days = 3, notes = '' } = payload || {};
-      prompt = `Genera un checklist práctico de viaje para: "${destinationType}" (${days} días). Notas: "${notes}".
+      const prompt = `Genera un checklist práctico de viaje para: "${destinationType}" (${days} días). Notas: "${notes}".
 Responde SOLO en JSON válido con esta estructura exacta:
 {
   "items": [
@@ -58,37 +86,66 @@ Responde SOLO en JSON válido con esta estructura exacta:
   ]
 }
 Incluye entre 10 y 16 elementos útiles, concretos y sin duplicados.`;
-    } else {
-      return res.status(400).json({ error: 'Modo IA no válido' });
+
+      const parsed = await callGeminiJson(prompt, [], 0.5);
+      return res.status(200).json(parsed);
     }
 
-    parts.unshift({ text: prompt });
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.5
-          }
-        })
-      }
-    );
-
-    const data = await response.json();
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: data?.error?.message || 'Error consultando Gemini'
+    if (mode === 'car') {
+      const modelName = payload?.model || '';
+      const prompt = `Responde SOLO con JSON válido: {"efficiencyKmL": numero, "tankCapacityL": numero}. Estima rendimiento combinado en km/L y capacidad de tanque en litros para: "${modelName}".`;
+      const parsed = await callGeminiJson(prompt, [], 0.2);
+      return res.status(200).json({
+        efficiencyKmL: Number(parsed.efficiencyKmL) || 13,
+        tankCapacityL: Number(parsed.tankCapacityL) || 45
       });
     }
 
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-    const parsed = JSON.parse(rawText);
-    return res.status(200).json(parsed);
+    if (mode === 'outfit-scratch') {
+      const idea = payload?.idea || 'Conjunto casual';
+      const listPrompt = `Responde SOLO con JSON válido: {"title":"...","items":["..."]}. Crea un título corto y de 4 a 6 prendas concretas para: "${idea}".`;
+      const parsedList = await callGeminiJson(listPrompt, [], 0.5);
+      const items =
+        Array.isArray(parsedList.items) && parsedList.items.length
+          ? parsedList.items
+          : ['Camisa de lino', 'Pantalón fluido', 'Sandalias'];
+      const title = parsedList.title || `Conjunto: ${idea}`;
+
+      const imgPrompt = `Overhead flat lay fashion photography of neatly arranged garments for "${idea}" (${items.join(', ')}) on a clean warm beige background. Strictly NO person, NO model, NO body, NO mannequin, NO face. Only isolated clothing and accessories.`;
+
+      const imgRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            instances: [{ prompt: imgPrompt }],
+            parameters: { sampleCount: 1, aspectRatio: '4:3' }
+          })
+        }
+      );
+
+      const imgJson = await imgRes.json();
+      if (!imgRes.ok) {
+        return res.status(imgRes.status).json({
+          error: imgJson?.error?.message || 'Error al generar imagen con IA'
+        });
+      }
+
+      const b64 = imgJson?.predictions?.[0]?.bytesBase64Encoded;
+      const mime = imgJson?.predictions?.[0]?.mimeType || 'image/png';
+      if (!b64) {
+        return res.status(502).json({ error: 'La IA no devolvió imagen' });
+      }
+
+      return res.status(200).json({
+        title,
+        items,
+        imageUrl: `data:${mime};base64,${b64}`
+      });
+    }
+
+    return res.status(400).json({ error: 'Modo IA no válido' });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Error interno en IA' });
   }
